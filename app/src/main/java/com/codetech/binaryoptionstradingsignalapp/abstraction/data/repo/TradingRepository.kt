@@ -166,9 +166,9 @@ class TradingRepository @Inject constructor(
                 val currentBucket = (now / 300_000L) * 300_000L
                 val millisToClose = currentBucket + 300_000L - now
 
-                // Scan once near the end of the M5 candle. Do not publish until
+                // Scan only during the final 40 seconds of the M5 candle. Do not publish until
                 // all open assets have been compared for the same scan.
-                if (millisToClose in 1L..60_000L && lastGlobalSignalBucket != currentBucket) {
+                if (millisToClose in 1L..40_000L && lastGlobalSignalBucket != currentBucket) {
                     val availablePairs = openPairs.filter { pair -> hasFreshLiveFeed(pair, now) }
                     BullxDiagnostics.log("Varredura M5: ${availablePairs.size}/${openPairs.size} ativos com feed ao vivo recente.")
                     val candidates = availablePairs.mapNotNull { pair ->
