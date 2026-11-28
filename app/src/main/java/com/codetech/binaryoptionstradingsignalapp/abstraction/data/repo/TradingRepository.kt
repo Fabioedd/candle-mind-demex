@@ -62,7 +62,10 @@ class TradingRepository @Inject constructor(
                     status == BullxReadOnlyClient.Status.ERROR) bullxConnected = false
             },
             onCandles = { assetCode, received, isLiveUpdate ->
-                val pair = pairByAssetCode[assetCode] ?: return@BullxReadOnlyClient
+                val pair = pairByAssetCode[assetCode] ?: run {
+                    BullxDiagnostics.log("Candles recebidos para código '$assetCode', mas o ativo ainda não tem mapeamento no catálogo; lote ignorado.")
+                    return@BullxReadOnlyClient
+                }
                 val converted = received.map { item ->
                     Candle(item.open, item.high, item.low, item.close, item.timestampSeconds * 1000L)
                 }.sortedBy { it.timestamp }
@@ -83,6 +86,11 @@ class TradingRepository @Inject constructor(
                         else if (history.lastOrNull()?.timestamp?.let { candle.timestamp > it } != false) history.add(candle)
                     }
                     while (history.size > maxHistorySize) history.removeAt(0)
+                    if (converted.isNotEmpty()) {
+                        BullxDiagnostics.log(
+                            "Candles armazenados: ativo=$pair; lote=${converted.size}; histórico local=${history.size}; origem=${if (isLiveUpdate) "AO VIVO" else "HISTÓRICO"}."
+                        )
+                    }
                 }
             },
             onAssets = { open, closed ->
@@ -170,13 +178,41 @@ class TradingRepository @Inject constructor(
                 // all open assets have been compared for the same scan.
                 if (millisToClose in 1L..40_000L && lastGlobalSignalBucket != currentBucket) {
                     val availablePairs = openPairs.filter { pair -> hasFreshLiveFeed(pair, now) }
-                    BullxDiagnostics.log("Varredura M5: ${availablePairs.size}/${openPairs.size} ativos com feed ao vivo recente.")
+                    val withoutFreshFeed = openPairs.size - availablePairs.size
+                    val insufficientHistory = mutableListOf<String>()
+                    val rejectionReasons = linkedMapOf<String, Int>()
+                    var evaluated = 0
+                    BullxDiagnostics.log(
+                        "Varredura M5: abertos=${openPairs.size}; feed ao vivo recente=${availablePairs.size}; sem feed recente=$withoutFreshFeed."
+                    )
                     val candidates = availablePairs.mapNotNull { pair ->
                         val history = getCandles(pair)
-                        if (history.size < minCandlesForSignal) null
-                        else signalGenerator.generateSignal(pair, history)
-                            ?.takeIf { it.type != SignalType.NONE }
+                        if (history.size < minCandlesForSignal) {
+                            insufficientHistory += "${pair.name}=${history.size}"
+                            null
+                        } else {
+                            evaluated++
+                            val evaluation = signalGenerator.generateSignal(pair, history)
+                            when {
+                                evaluation == null -> {
+                                    rejectionReasons["indicadores indisponíveis"] =
+                                        (rejectionReasons["indicadores indisponíveis"] ?: 0) + 1
+                                    null
+                                }
+                                evaluation.type != SignalType.NONE -> evaluation
+                                else -> {
+                                    val reason = evaluation.reason.ifBlank { "motivo não informado" }
+                                    rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
+                                    null
+                                }
+                            }
+                        }
                     }
+                    BullxDiagnostics.log(
+                        "Diagnóstico M5: avaliados=$evaluated; histórico insuficiente=${insufficientHistory.size}" +
+                            (if (insufficientHistory.isEmpty()) "" else " [${insufficientHistory.take(8).joinToString()}]") +
+                            "; bloqueios=${if (rejectionReasons.isEmpty()) "nenhum" else rejectionReasons.entries.joinToString("; ") { "${it.key}: ${it.value}" }}; sinais candidatos=${candidates.size}."
+                    )
 
                     val bestSignal = candidates.maxByOrNull { it.confidence }
                     if (bestSignal != null) {
