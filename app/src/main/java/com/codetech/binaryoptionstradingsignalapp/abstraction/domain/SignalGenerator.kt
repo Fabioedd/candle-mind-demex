@@ -17,7 +17,7 @@ class SignalGenerator(
     companion object { const val MIN_CONFIDENCE = 70 }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    fun generateSignal(pair: CurrencyPair, candles: List<Candle>): TradingSignal? {
+    fun generateSignal(pair: CurrencyPair, candles: List<Candle>, minConfidence: Int? = MIN_CONFIDENCE): TradingSignal? {
         if (candles.size < 210) return null
         val candle = candles.last()
         val indicators = calculator.calculateIndicators(candles) ?: return null
@@ -50,8 +50,8 @@ class SignalGenerator(
         }
 
         val confidence = calculateConfidence(indicators, candle, signalType)
-        if (confidence < MIN_CONFIDENCE) {
-            return noSignal(pair, candle, indicators, condition, "Pontuacao tecnica abaixo de $MIN_CONFIDENCE/100")
+        if (minConfidence != null && confidence < minConfidence) {
+            return noSignal(pair, candle, indicators, condition, "Pontuacao tecnica abaixo de $minConfidence/100")
         }
         val now = LocalDateTime.now()
         return TradingSignal(
