@@ -64,6 +64,8 @@ fun SignalAlertCard(
     }
     val entryMillis = signal.entryTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     val secondsToEntry = ((entryMillis - clockMillis + 999L) / 1000L).coerceAtLeast(0L)
+    val entryTimeText = signal.entryTime.format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+    val countdownText = String.format("%02d:%02d", secondsToEntry / 60, secondsToEntry % 60)
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val alpha by infiniteTransition.animateFloat(
         initialValue = 0.7f,
@@ -211,7 +213,7 @@ fun SignalAlertCard(
                 
                 // Scheduled M5 entry and live countdown
                 Text(
-                    text = "ENTRADA PREVISTA M5: ${signal.entryTime.format(DateTimeFormatter.ofPattern(\"HH:mm:ss\"))}",
+                    text = "ENTRADA PREVISTA M5: $entryTimeText",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
@@ -219,7 +221,7 @@ fun SignalAlertCard(
                 Text(
                     text = when {
                         secondsToEntry in 1L..10L -> "ATENÇÃO: PRÓXIMA VELA EM ${secondsToEntry}s"
-                        secondsToEntry > 10L -> "CONTAGEM PARA ENTRADA: ${String.format(\"%02d:%02d\", secondsToEntry / 60, secondsToEntry % 60)}"
+                        secondsToEntry > 10L -> "CONTAGEM PARA ENTRADA: $countdownText"
                         else -> "HORÁRIO PREVISTO ALCANÇADO — CONFIRA O GRÁFICO"
                     },
                     style = MaterialTheme.typography.bodyMedium,
