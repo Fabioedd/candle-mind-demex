@@ -129,26 +129,47 @@ class TradingViewModel @Inject constructor(
 
     fun connectBullx(email: String, password: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(bullxStatus = "Conectando e buscando ativos na Bullx...", error = null) }
-            runCatching { withContext(Dispatchers.IO) { repository.connectBullx(email.trim(), password) } }
-                .onSuccess {
-                    _uiState.update { it.copy(
+            _uiState.update {
+                it.copy(
+                    bullxStatus = "Conectando e buscando ativos na Bullx...",
+                    error = null,
+                    isBullxConnected = false,
+                    isMonitoring = false
+                )
+            }
+            try {
+                withContext(Dispatchers.IO) {
+                    repository.connectBullx(email.trim(), password)
+                }
+                _uiState.update {
+                    it.copy(
                         isBullxConnected = true,
                         bullxStatus = "Bullx conectada • ativos atualizados",
                         openPairs = repository.getOpenPairs(),
-                        closedPairs = repository.getClosedPairs()
-                    ) }
-                    startMonitoring()
+                        closedPairs = repository.getClosedPairs(),
+                        error = null
+                    )
                 }
-                .onFailure { error ->
-                    _uiState.update { it.copy(
+                // Monitoring starts in its own guarded coroutine. A transient
+                // market-feed error must never crash the login screen/process.
+                startMonitoring()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                BullxDiagnostics.log(
+                    "ERRO tratado no ViewModel: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}."
+                )
+                _uiState.update {
+                    it.copy(
                         isBullxConnected = false,
+                        isMonitoring = false,
                         bullxStatus = "Falha na conexão",
                         openPairs = emptyList(),
                         closedPairs = repository.getClosedPairs(),
                         error = error.message ?: "Não foi possível conectar à Bullx."
-                    ) }
+                    )
                 }
+            }
         }
     }
 
@@ -158,36 +179,71 @@ class TradingViewModel @Inject constructor(
         _uiState.update { it.copy(isBullxConnected = false, isMonitoring = false, openPairs = emptyList(), closedPairs = emptyList(), pairStatuses = emptyMap(), bullxStatus = "Desconectado") }
     }
 
-    // Start monitoring every market classified as open by the broker catalog.
+    // Start monitoring in a guarded ViewModel coroutine.
     @RequiresApi(Build.VERSION_CODES.O)
-    suspend fun startMonitoring() {
-        val pairs = repository.getOpenPairs()
-        if (pairs.isEmpty()) {
-            _uiState.update { it.copy(error = "A Bullx não informou ativos abertos para análise.") }
-            return
-        }
-        _uiState.update { it.copy(openPairs = pairs, closedPairs = repository.getClosedPairs()) }
-        if (!_uiState.value.isBullxConnected) {
-            _uiState.update { it.copy(error = "Conecte à Bullx e aguarde a chegada dos candles antes de iniciar.") }
-            return
-        }
-
-        _uiState.update { it.copy(isMonitoring = true, error = null) }
-        
-        pairs.forEach { pair ->
-            repository.initializePair(pair)
-            updatePairStatus(pair, true)
-        }
+    fun startMonitoring() {
         monitoringJob?.cancel()
         monitoringJob = viewModelScope.launch {
-            repository.monitorOpenPairs()
-                .catch { e ->
-                    _uiState.update { it.copy(error = "Erro na análise dos ativos: ${e.message}") }
+            try {
+                val pairs = repository.getOpenPairs()
+                if (pairs.isEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            isMonitoring = false,
+                            error = "A Bullx não informou ativos abertos para análise."
+                        )
+                    }
+                    return@launch
                 }
-                .collect { signal -> handleNewSignal(signal) }
+
+                _uiState.update {
+                    it.copy(openPairs = pairs, closedPairs = repository.getClosedPairs())
+                }
+                if (!_uiState.value.isBullxConnected) {
+                    _uiState.update {
+                        it.copy(
+                            isMonitoring = false,
+                            error = "Conecte à Bullx e aguarde a chegada dos candles antes de iniciar."
+                        )
+                    }
+                    return@launch
+                }
+
+                pairs.forEach { pair ->
+                    repository.initializePair(pair)
+                    updatePairStatus(pair, true)
+                }
+
+                _uiState.update { it.copy(isMonitoring = true, error = null) }
+                repository.monitorOpenPairs()
+                    .catch { error ->
+                        BullxDiagnostics.log(
+                            "ERRO tratado no monitoramento: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}."
+                        )
+                        _uiState.update {
+                            it.copy(
+                                isMonitoring = false,
+                                error = "A análise foi pausada: ${error.message ?: "falha no feed Bullx"}"
+                            )
+                        }
+                    }
+                    .collect { signal -> handleNewSignal(signal) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                BullxDiagnostics.log(
+                    "ERRO ao iniciar monitoramento: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}."
+                )
+                _uiState.update {
+                    it.copy(
+                        isMonitoring = false,
+                        error = "Não foi possível iniciar a análise: ${error.message ?: "erro inesperado"}"
+                    )
+                }
+            }
         }
     }
-    
+
     // Stop monitoring all pairs
     fun stopMonitoring() {
         monitoringJob?.cancel()
