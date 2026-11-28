@@ -112,6 +112,10 @@ class TradingViewModel @Inject constructor(
 
     // Toggle pair selection
     fun togglePairSelection(pair: CurrencyPair) {
+        if (_uiState.value.isBullxConnected) {
+            disconnectBullx()
+            _uiState.update { it.copy(error = "Lista de ativos alterada. Conecte novamente à Bullx para atualizar as assinaturas.") }
+        }
         val currentPairs = _uiState.value.selectedPairs.toMutableSet()
         
         if (currentPairs.contains(pair)) {
@@ -154,10 +158,14 @@ class TradingViewModel @Inject constructor(
         val pairs = _uiState.value.selectedPairs
         
         if (pairs.isEmpty()) {
-            _uiState.update { it.copy(error = "Please select at least one currency pair") }
+            _uiState.update { it.copy(error = "Selecione pelo menos um ativo OTC.") }
             return
         }
-        
+        if (!_uiState.value.isBullxConnected) {
+            _uiState.update { it.copy(error = "Conecte à Bullx e aguarde a chegada dos candles antes de iniciar.") }
+            return
+        }
+
         _uiState.update { it.copy(isMonitoring = true, error = null) }
         
         pairs.forEach { pair ->
