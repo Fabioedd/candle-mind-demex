@@ -97,7 +97,7 @@ fun MainScreen(
                 .background(MaterialTheme.colorScheme.background)
         ) {
             Text(
-                text = "MODO SIMULADO — NÃO CONECTADO À BULLEX",
+                text = "MODO DE TESTE — DADOS SIMULADOS; SEM CONEXÃO COM A BULLEX",
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.errorContainer)
