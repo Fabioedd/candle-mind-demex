@@ -251,7 +251,6 @@ fun MainScreen(
                 ScoreboardCard(
                     wins = uiState.wins,
                     losses = uiState.losses,
-                    draws = uiState.draws,
                     pendingResults = uiState.pendingResults
                 )
 
@@ -362,7 +361,6 @@ fun MainScreen(
 private fun ScoreboardCard(
     wins: Int,
     losses: Int,
-    draws: Int,
     pendingResults: Int
 ) {
     Card(
@@ -385,7 +383,6 @@ private fun ScoreboardCard(
             ) {
                 Text("WIN: $wins", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text("LOSS: $losses", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
-                Text("DRAW: $draws")
             }
             val settled = wins + losses
             val accuracy = if (settled > 0) wins * 100.0 / settled else 0.0
