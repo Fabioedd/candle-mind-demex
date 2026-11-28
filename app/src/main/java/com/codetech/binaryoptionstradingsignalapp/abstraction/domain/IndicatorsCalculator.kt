@@ -69,11 +69,7 @@ class IndicatorsCalculator {
         var smoothedMinusDM = minusDM.take(period).sum()
         val dxValues = mutableListOf<Double>()
 
-        for (i in period until trueRanges.size) {
-            smoothedTR = smoothedTR - (smoothedTR / period) + trueRanges[i]
-            smoothedPlusDM = smoothedPlusDM - (smoothedPlusDM / period) + plusDM[i]
-            smoothedMinusDM = smoothedMinusDM - (smoothedMinusDM / period) + minusDM[i]
-
+        fun appendCurrentDX() {
             if (smoothedTR <= 0.0) {
                 dxValues += 0.0
             } else {
@@ -82,6 +78,15 @@ class IndicatorsCalculator {
                 val diSum = plusDI + minusDI
                 dxValues += if (diSum > 0.0) 100.0 * abs(plusDI - minusDI) / diSum else 0.0
             }
+        }
+
+        // First DX comes directly from the initial 14-period Wilder sums.
+        appendCurrentDX()
+        for (i in period until trueRanges.size) {
+            smoothedTR = smoothedTR - (smoothedTR / period) + trueRanges[i]
+            smoothedPlusDM = smoothedPlusDM - (smoothedPlusDM / period) + plusDM[i]
+            smoothedMinusDM = smoothedMinusDM - (smoothedMinusDM / period) + minusDM[i]
+            appendCurrentDX()
         }
 
         if (dxValues.size < period) return 0.0
