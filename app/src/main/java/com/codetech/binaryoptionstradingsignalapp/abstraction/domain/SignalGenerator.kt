@@ -14,7 +14,7 @@ import kotlin.math.abs
 class SignalGenerator(
     val calculator: IndicatorsCalculator = IndicatorsCalculator()
 ) {
-    companion object { const val MIN_CONFIDENCE = 80 }
+    companion object { const val MIN_CONFIDENCE = 70 }
 
     @RequiresApi(Build.VERSION_CODES.O)
     fun generateSignal(pair: CurrencyPair, candles: List<Candle>): TradingSignal? {
