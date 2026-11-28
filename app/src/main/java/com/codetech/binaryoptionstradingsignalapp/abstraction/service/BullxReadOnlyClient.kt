@@ -218,8 +218,16 @@ class BullxReadOnlyClient(
                 val result = mutableListOf<BrokerCandle>()
                 val keys = candles.keys()
                 while (keys.hasNext()) {
-                    val value = candles.optJSONObject(keys.next()) ?: continue
-                    parseCandle(value)?.let(result::add)
+                    val key = keys.next()
+                    val value = candles.optJSONObject(key) ?: continue
+                    // Bullx may use the candle timestamp as the map key instead of an OHLC field.
+                    parseCandle(value, key.toLongOrNull())?.let(result::add)
+                }
+                if (result.isEmpty()) {
+                    val sampleKey = candles.keys().asSequence().firstOrNull()
+                    val sample = sampleKey?.let { candles.optJSONObject(it) }
+                    val sampleFields = sample?.keys()?.asSequence()?.joinToString(",") ?: "valor não é objeto"
+                    BullxDiagnostics.log("Diagnóstico de candles para $asset: primeira chave=$sampleKey; campos do primeiro candle=$sampleFields.")
                 }
                 BullxDiagnostics.log("Candles gerados recebidos para $asset: ${result.size} válidos.")
                 if (result.isNotEmpty()) onCandles(asset, result)
@@ -233,8 +241,12 @@ class BullxReadOnlyClient(
             parseCandle(item)
         }
 
-    private fun parseCandle(item: JSONObject): BrokerCandle? {
-        val time = item.optLong("from", item.optLong("at", item.optLong("timestamp", 0L)))
+    private fun parseCandle(item: JSONObject, timestampFallback: Long? = null): BrokerCandle? {
+        val time = item.optLong("from", 0L).takeIf { it > 0L }
+            ?: item.optLong("at", 0L).takeIf { it > 0L }
+            ?: item.optLong("timestamp", 0L).takeIf { it > 0L }
+            ?: timestampFallback
+            ?: 0L
         val open = item.optDouble("open", Double.NaN)
         val close = item.optDouble("close", item.optDouble("value", Double.NaN))
         val high = item.optDouble("max", item.optDouble("high", Double.NaN))
