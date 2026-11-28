@@ -77,6 +77,9 @@ dependencies {
     // DataStore
     implementation("androidx.datastore:datastore-preferences:1.0.0")
 
+    // HTTPS + WebSocket transport for read-only Bullx market data
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
     // Charts (for visualization)
     implementation("com.github.PhilJay:MPAndroidChart:v3.1.0")
 }
