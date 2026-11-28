@@ -254,7 +254,10 @@ class BullxReadOnlyClient(
         discoveredClosedAssets = onlyClosed.values.toList()
         BullxDiagnostics.log("Catálogo Bullx: ${discoveredOpenAssets.size} ativo(s) aberto(s), ${discoveredClosedAssets.size} fechado(s)/suspenso(s).")
         onAssets(discoveredOpenAssets, discoveredClosedAssets)
-        assetsById.values.forEach(::subscribeAsset)
+        // Only subscribe to assets explicitly marked open by the Bullx digital-options catalog.
+        // Closed/suspended assets remain visible in the closed list but receive no candle subscriptions.
+        discoveredOpenAssets.forEach(::subscribeAsset)
+        BullxDiagnostics.log("Assinaturas de candles M5 enviadas somente para ${discoveredOpenAssets.size} ativos abertos; ${discoveredClosedAssets.size} fechados/suspensos ignorados.")
         if (open.isEmpty()) BullxDiagnostics.log("Nenhum ativo binário/turbo está aberto neste momento.")
     }
 
