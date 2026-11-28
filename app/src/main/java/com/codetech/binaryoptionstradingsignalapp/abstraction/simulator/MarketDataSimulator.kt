@@ -21,14 +21,14 @@ class MarketDataSimulator {
     private val volatility = 0.0005 // 0.05% per candle
     private var candleCounter = 0
 
-    // Generate realistic historical candles
+    // Generate realistic historical candles (M5 bars)
     fun generateHistoricalCandles(pair: CurrencyPair, count: Int): List<Candle> {
         val candles = mutableListOf<Candle>()
         var currentPrice = basePrice[pair] ?: 1.0
         val currentTime = System.currentTimeMillis()
 
         for (i in 0 until count) {
-            val timestamp = currentTime - ((count - i) * 60 * 1000L) // M1 = 1 minute
+            val timestamp = (currentTime / 300_000L) * 300_000L - ((count - i) * 300_000L) // aligned M5 bars
 
             // Add trend component (sine wave)
             val trend = sin(i * 0.1) * volatility * 2
@@ -97,7 +97,7 @@ class MarketDataSimulator {
             high = high,
             low = low,
             close = close,
-            timestamp = System.currentTimeMillis(),
+            timestamp = (System.currentTimeMillis() / 300_000L) * 300_000L,
             volume = Random.Default.nextDouble(100.0, 1000.0)
         )
     }
