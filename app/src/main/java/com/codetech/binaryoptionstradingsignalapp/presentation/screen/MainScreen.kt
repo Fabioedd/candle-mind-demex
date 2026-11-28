@@ -378,7 +378,7 @@ private fun ScoreboardCard(
                 .fillMaxWidth()
                 .padding(12.dp)
         ) {
-            Text("PLACAR SIMULADO", fontWeight = FontWeight.Bold)
+            Text("PLACAR BULLX • M5", fontWeight = FontWeight.Bold)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
