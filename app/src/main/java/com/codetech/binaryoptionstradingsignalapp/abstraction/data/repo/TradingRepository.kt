@@ -36,6 +36,11 @@ class TradingRepository @Inject constructor(
 
     fun getOpenPairs(): List<CurrencyPair> = openPairs
     fun getClosedPairs(): List<CurrencyPair> = closedPairs
+
+    /** Refresh only the Digital-options catalog; no Binary catalog is requested. */
+    fun refreshDigitalCatalog() {
+        if (bullxConnected) bullxClient?.refreshDigitalCatalog()
+    }
     @Volatile private var lastGlobalSignalBucket: Long? = null
     private val maxHistorySize = 300
     @Volatile private var bullxClient: BullxReadOnlyClient? = null
@@ -130,6 +135,7 @@ class TradingRepository @Inject constructor(
 
     private val minCandlesForSignal = 210
     private val updateIntervalMs = 10_000L
+    private val digitalCatalogRefreshIntervalMs = 60_000L
     private val tag = "TradingRepo"
 
     @RequiresApi(Build.VERSION_CODES.O)
@@ -148,10 +154,15 @@ class TradingRepository @Inject constructor(
      */
     @RequiresApi(Build.VERSION_CODES.O)
     fun monitorOpenPairs(): Flow<TradingSignal> = flow {
+        var lastDigitalCatalogRefresh = 0L
         while (true) {
             try {
                 if (!bullxConnected) throw IllegalStateException("Conexão Bullx perdida.")
                 val now = System.currentTimeMillis()
+                if (now - lastDigitalCatalogRefresh >= digitalCatalogRefreshIntervalMs) {
+                    refreshDigitalCatalog()
+                    lastDigitalCatalogRefresh = now
+                }
                 val currentBucket = (now / 300_000L) * 300_000L
                 val millisToClose = currentBucket + 300_000L - now
 
