@@ -83,6 +83,16 @@ fun MainScreen(
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background)
         ) {
+            Text(
+                text = "MODO SIMULADO — NÃO CONECTADO À BULLEX",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(8.dp),
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                fontWeight = FontWeight.Bold
+            )
+
             // Current Signal Alert
             AnimatedVisibility(
                 visible = uiState.currentSignal != null,
