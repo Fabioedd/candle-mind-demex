@@ -34,7 +34,7 @@ class TradingRepository @Inject constructor(
 
     fun getOpenPairs(): List<CurrencyPair> = openPairs
     fun getClosedPairs(): List<CurrencyPair> = closedPairs
-    private val lastSignalBucket = mutableMapOf<CurrencyPair, Long>()
+    @Volatile private var lastGlobalSignalBucket: Long? = null
     private val maxHistorySize = 300
     @Volatile private var bullxClient: BullxReadOnlyClient? = null
     @Volatile private var bullxConnected = false
@@ -111,7 +111,7 @@ class TradingRepository @Inject constructor(
         bullxClient = null
         bullxStatus = BullxReadOnlyClient.Status.DISCONNECTED
         candleHistory.clear()
-        lastSignalBucket.clear()
+        lastGlobalSignalBucket = null
         openPairs = emptyList()
         closedPairs = emptyList()
         pairByAssetCode = emptyMap()
@@ -130,34 +130,42 @@ class TradingRepository @Inject constructor(
 
     fun getCandles(pair: CurrencyPair): List<Candle> = synchronized(candleHistory) { candleHistory[pair]?.toList() ?: emptyList() }
 
+    /**
+     * One global M5 scan: evaluate every currently-open Bullx asset first,
+     * then emit only the highest-confidence candidate for that M5 bucket.
+     */
     @RequiresApi(Build.VERSION_CODES.O)
-    fun monitorPair(pair: CurrencyPair): Flow<TradingSignal> = flow {
-        initializePair(pair)
+    fun monitorOpenPairs(): Flow<TradingSignal> = flow {
         while (true) {
             try {
                 if (!bullxConnected) throw IllegalStateException("Conexão Bullx perdida.")
-                val history = synchronized(candleHistory) { candleHistory[pair]?.toList().orEmpty() }
-                if (history.isNotEmpty()) {
-                    val now = System.currentTimeMillis()
-                    val currentBucket = (now / 300_000L) * 300_000L
-                    val millisToClose = currentBucket + 300_000L - now
-                    val alreadySignalled = lastSignalBucket[pair] == currentBucket
+                val now = System.currentTimeMillis()
+                val currentBucket = (now / 300_000L) * 300_000L
+                val millisToClose = currentBucket + 300_000L - now
 
-                    // Prepare/confirm a new signal only during the final 60 seconds of this M5 candle.
-                    // Live analysis uses only candles received from the Bullx feed.
-                    if (millisToClose in 1L..60_000L &&
-                        !alreadySignalled && history.size >= minCandlesForSignal
-                    ) {
-                        val signal = signalGenerator.generateSignal(pair, history)
-                        if (signal != null && signal.type != SignalType.NONE) {
-                            lastSignalBucket[pair] = currentBucket
-                            Log.i(tag, "SIGNAL: ${pair.name} ${signal.type} score=${signal.confidence}/100")
-                            emit(signal)
-                        }
+                // Scan once near the end of the M5 candle. Do not publish until
+                // all open assets have been compared for the same scan.
+                if (millisToClose in 1L..60_000L && lastGlobalSignalBucket != currentBucket) {
+                    val candidates = openPairs.mapNotNull { pair ->
+                        val history = getCandles(pair)
+                        if (history.size < minCandlesForSignal) null
+                        else signalGenerator.generateSignal(pair, history)
+                            ?.takeIf { it.type != SignalType.NONE }
+                    }
+
+                    val bestSignal = candidates.maxByOrNull { it.confidence }
+                    if (bestSignal != null) {
+                        lastGlobalSignalBucket = currentBucket
+                        Log.i(
+                            tag,
+                            "MELHOR SINAL DO CICLO: ${bestSignal.pair.name} ${bestSignal.type} " +
+                                "confiança=${bestSignal.confidence}/100 entre ${openPairs.size} ativos abertos"
+                        )
+                        emit(bestSignal)
                     }
                 }
             } catch (e: Exception) {
-                Log.e(tag, "Monitoring error for ${pair.name}", e)
+                Log.e(tag, "Global market scan error", e)
                 if (!bullxConnected) throw e
             }
             delay(updateIntervalMs)
