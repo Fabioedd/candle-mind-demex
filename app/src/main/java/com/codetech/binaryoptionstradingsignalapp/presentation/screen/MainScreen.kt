@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.codetech.binaryoptionstradingsignalapp.presentation.viewmodel.TradingViewModel
+import kotlinx.coroutines.delay
+import java.time.ZoneId
 
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,6 +54,14 @@ fun MainScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showHistorySheet by remember { mutableStateOf(false) }
+
+    // Keep the current alert visible until the next M5 candle actually starts.
+    LaunchedEffect(uiState.currentSignal) {
+        val activeSignal = uiState.currentSignal ?: return@LaunchedEffect
+        val entryMillis = activeSignal.entryTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        while (System.currentTimeMillis() < entryMillis) delay(500L)
+        viewModel.dismissSignal()
+    }
     
     Scaffold(
         topBar = {
@@ -107,6 +118,15 @@ fun MainScreen(
                 }
             }
             
+            if (uiState.isMonitoring && uiState.currentSignal == null) {
+                Text(
+                    text = "ANALISANDO A PRÓXIMA ENTRADA — pontuação técnica mínima: 80/100",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
             // Error Message
             uiState.error?.let { error ->
                 ErrorBanner(
