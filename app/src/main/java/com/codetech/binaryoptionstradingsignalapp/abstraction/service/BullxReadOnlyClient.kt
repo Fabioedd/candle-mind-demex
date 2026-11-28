@@ -176,6 +176,23 @@ class BullxReadOnlyClient(
         }
     }
 
+    /**
+     * Re-request the broker's Digital-options catalog while monitoring.
+     * This is a read-only market-data request; it never submits an order.
+     */
+    fun refreshDigitalCatalog() {
+        val ws = socket ?: return
+        BullxDiagnostics.log("Varredura: solicitando atualização do catálogo de opções Digitais Bullx.")
+        ws.send(JSONObject()
+            .put("name", "sendMessage")
+            .put("msg", JSONObject()
+                .put("name", "get-initialization-data")
+                .put("version", "4.0")
+                .put("body", JSONObject()))
+            .put("request_id", "demex-digital-rescan")
+            .toString())
+    }
+
     private fun subscribeAsset(asset: MarketAsset) {
         val ws = socket ?: return
         val activeId = asset.activeId
@@ -287,6 +304,13 @@ class BullxReadOnlyClient(
 
         when (name) {
             "initialization-data" -> {
+                val digital = msg.optJSONObject("digital")
+                val actives = digital?.optJSONObject("actives")
+                BullxDiagnostics.log(
+                    "Estrutura do catálogo Digital: chaves-raiz=${msg.keys().asSequence().joinToString(",")}; " +
+                        "digital-presente=${digital != null}; chaves-digital=${digital?.keys()?.asSequence()?.joinToString(",") ?: "nenhuma"}; " +
+                        "actives-presente=${actives != null}; total-actives=${actives?.length() ?: 0}."
+                )
                 parseAssetCatalog(msg)
             }
             "candles" -> {
