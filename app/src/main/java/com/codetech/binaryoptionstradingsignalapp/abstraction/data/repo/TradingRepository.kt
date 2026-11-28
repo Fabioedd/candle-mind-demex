@@ -86,7 +86,8 @@ class TradingRepository @Inject constructor(
                     val alreadySignalled = lastSignalBucket[pair] == currentBucket
 
                     // Prepare/confirm a new signal only during the final 60 seconds of this M5 candle.
-                    if (useSimulator && millisToClose in 1L..60_000L &&
+                    // This check must work with either simulator or a future real market feed.
+                    if (millisToClose in 1L..60_000L &&
                         !alreadySignalled && history.size >= minCandlesForSignal
                     ) {
                         val signal = signalGenerator.generateSignal(pair, history, minimumConfidence)
