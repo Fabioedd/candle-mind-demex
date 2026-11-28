@@ -31,7 +31,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import java.time.format.DateTimeFormatter
+import java.time.ZoneId
 
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -49,6 +55,15 @@ fun SignalAlertCard(
     signal: TradingSignal,
     onDismiss: () -> Unit
 ) {
+    var clockMillis by remember(signal.entryTime) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(signal.entryTime) {
+        while (true) {
+            clockMillis = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+    val entryMillis = signal.entryTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val secondsToEntry = ((entryMillis - clockMillis + 999L) / 1000L).coerceAtLeast(0L)
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val alpha by infiniteTransition.animateFloat(
         initialValue = 0.7f,
@@ -194,6 +209,21 @@ fun SignalAlertCard(
                 
                 Spacer(modifier = Modifier.height(8.dp))
                 
+                // Scheduled M5 entry and live countdown
+                Text(
+                    text = "ENTRADA PREVISTA M5: ${signal.entryTime.format(DateTimeFormatter.ofPattern(\"HH:mm:ss\"))}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+                Text(
+                    text = if (secondsToEntry > 0L) "CONTAGEM PARA ENTRADA: ${String.format(\"%02d:%02d\", secondsToEntry / 60, secondsToEntry % 60)}" else "HORÁRIO PREVISTO ALCANÇADO — CONFIRA O GRÁFICO",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
                 // Time and Expiry
                 Row(
                     modifier = Modifier.fillMaxWidth(),
