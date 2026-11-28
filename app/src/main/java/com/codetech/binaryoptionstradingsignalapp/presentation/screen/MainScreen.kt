@@ -120,7 +120,7 @@ fun MainScreen(
             
             if (uiState.isMonitoring && uiState.currentSignal == null) {
                 Text(
-                    text = "ANALISANDO A PRÓXIMA ENTRADA — pontuação técnica mínima: 80/100",
+                    text = "ANALISANDO A PRÓXIMA ENTRADA — pontuação técnica mínima: 70/100",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
