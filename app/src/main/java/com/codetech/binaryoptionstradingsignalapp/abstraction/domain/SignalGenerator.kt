@@ -23,35 +23,29 @@ class SignalGenerator(
         val indicators = calculator.calculateIndicators(candles) ?: return null
         val condition = assessMarketCondition(candles, indicators)
 
-        if (!candle.hasGoodQuality() || indicators.rsi !in 20.0..80.0 ||
-            indicators.adx < 20.0 || abs(indicators.emaSlope) < 0.0001
-        ) return noSignal(pair, candle, indicators, condition, "Filtros de qualidade/tendencia nao confirmados")
+        // Hard safety checks only. Trend strength and momentum are scored below rather
+        // than being stacked as mandatory gates (the old logic filtered almost everything).
+        if (!candle.hasGoodQuality() || indicators.rsi !in 20.0..80.0 || indicators.adx < 15.0) {
+            return noSignal(pair, candle, indicators, condition, "Qualidade da vela, RSI extremo ou ADX fraco")
+        }
 
-        val buyTrend = indicators.ema50 > indicators.ema200 &&
-            candle.close > indicators.ema200 &&
-            indicators.ema9 > indicators.ema20 &&
-            candle.close > indicators.ema9 &&
-            indicators.emaSlope > 0.0001
-        val sellTrend = indicators.ema50 < indicators.ema200 &&
-            candle.close < indicators.ema200 &&
-            indicators.ema9 < indicators.ema20 &&
-            candle.close < indicators.ema9 &&
-            indicators.emaSlope < -0.0001
+        val buyTrend = indicators.ema50 > indicators.ema200 && candle.close > indicators.ema200
+        val sellTrend = indicators.ema50 < indicators.ema200 && candle.close < indicators.ema200
 
-        val buyRsi = indicators.rsi in 40.0..70.0
-        val sellRsi = indicators.rsi in 30.0..60.0
+        // The slow EMA defines direction. EMA9/20, RSI and slope add confluence,
+        // but are not all required simultaneously.
         val signalType = when {
-            buyTrend && buyRsi && candle.isBullish -> SignalType.BUY
-            sellTrend && sellRsi && !candle.isBullish -> SignalType.SELL
+            buyTrend && candle.isBullish -> SignalType.BUY
+            sellTrend && !candle.isBullish -> SignalType.SELL
             else -> SignalType.NONE
         }
         if (signalType == SignalType.NONE) {
-            return noSignal(pair, candle, indicators, condition, "Sem confluencia direcional suficiente")
+            return noSignal(pair, candle, indicators, condition, "Tendencia principal ou direção da vela sem confirmação")
         }
 
         val confidence = calculateConfidence(indicators, candle, signalType)
         if (minConfidence != null && confidence < minConfidence) {
-            return noSignal(pair, candle, indicators, condition, "Pontuacao tecnica abaixo de $minConfidence/100")
+            return noSignal(pair, candle, indicators, condition, "Confluencia tecnica abaixo de $minConfidence/100")
         }
         val now = LocalDateTime.now()
         return TradingSignal(
@@ -82,7 +76,7 @@ class SignalGenerator(
 
     private fun assessMarketCondition(candles: List<Candle>, indicators: TechnicalIndicators): MarketCondition {
         if (indicators.rsi > 80 || indicators.rsi < 20) return MarketCondition.EXTREME
-        if (abs(indicators.emaSlope) < 0.0001 || indicators.adx < 20) return MarketCondition.RANGING
+        if (indicators.adx < 18) return MarketCondition.RANGING
         val recent = candles.takeLast(10)
         val avgBody = recent.map { it.body }.average()
         val avgRange = recent.map { it.totalRange }.average()
@@ -90,7 +84,7 @@ class SignalGenerator(
         return if (indicators.adx > 25) MarketCondition.TRENDING else MarketCondition.RANGING
     }
 
-    // Technical confluence score only; it is not a measured win probability.
+    // This is a confluence score, NOT a measured probability of winning.
     private fun calculateConfidence(indicators: TechnicalIndicators, candle: Candle, signal: SignalType): Int {
         val buy = signal == SignalType.BUY
         var score = 0
@@ -98,14 +92,20 @@ class SignalGenerator(
         val fastAligned = if (buy) indicators.ema9 > indicators.ema20 else indicators.ema9 < indicators.ema20
         val priceAligned = if (buy) candle.close > indicators.ema9 else candle.close < indicators.ema9
         val slopeAligned = if (buy) indicators.emaSlope > 0 else indicators.emaSlope < 0
-        val rsiOptimal = if (buy) indicators.rsi in 50.0..65.0 else indicators.rsi in 35.0..50.0
+        val rsiOptimal = if (buy) indicators.rsi in 50.0..68.0 else indicators.rsi in 32.0..50.0
+
         if (trendAligned) score += 25
         if (fastAligned) score += 15
         if (priceAligned) score += 10
-        score += if (rsiOptimal) 15 else 10
+        score += when {
+            rsiOptimal -> 15
+            indicators.rsi in 35.0..75.0 -> 10
+            else -> 5
+        }
         score += when {
             indicators.adx >= 25 -> 15
-            indicators.adx >= 20 -> 10
+            indicators.adx >= 18 -> 10
+            indicators.adx >= 15 -> 7
             else -> 0
         }
         if (candle.hasGoodQuality()) score += 10
@@ -117,6 +117,6 @@ class SignalGenerator(
     private fun generateReason(signal: SignalType, indicators: TechnicalIndicators, confidence: Int): String {
         val direction = if (signal == SignalType.BUY) "COMPRA" else "VENDA"
         return "$direction | Confluencia tecnica: $confidence/100 | EMA50/200 alinhadas | " +
-            "EMA9/20 alinhadas | RSI: ${indicators.rsi.toInt()} | DX: ${indicators.adx.toInt()}"
+            "RSI: ${indicators.rsi.toInt()} | ADX: ${indicators.adx.toInt()}"
     }
 }
