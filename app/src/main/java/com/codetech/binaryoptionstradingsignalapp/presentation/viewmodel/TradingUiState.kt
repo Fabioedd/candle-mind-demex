@@ -9,6 +9,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.PairStatus
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.repo.TradingRepository
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
