@@ -78,7 +78,7 @@ class BullxReadOnlyClient(
         assetsById = emptyMap()
         discoveredOpenAssets = emptyList()
         discoveredClosedAssets = emptyList()
-        BullxDiagnostics.log("Iniciando conexão automática com o catálogo de ativos da Bullx; período: M5.")
+        BullxDiagnostics.log("Iniciando conexão automática com o catálogo de ativos Digital da Bullx; período: M5.")
         close()
         onStatus(Status.AUTHENTICATING)
         BullxDiagnostics.log("Etapa 1/4: preparando autenticação HTTPS em auth.trade.bull-ex.com.")
@@ -208,7 +208,7 @@ class BullxReadOnlyClient(
         val now = System.currentTimeMillis() / 1000
         val open = linkedMapOf<Int, MarketAsset>()
         val closed = linkedMapOf<Int, MarketAsset>()
-        listOf("binary", "turbo").forEach { marketType ->
+        listOf("digital").forEach { marketType ->
             val section = msg.optJSONObject(marketType) ?: return@forEach
             val actives = section.optJSONObject("actives") ?: return@forEach
             val keys = actives.keys()
@@ -258,7 +258,7 @@ class BullxReadOnlyClient(
         // Closed/suspended assets remain visible in the closed list but receive no candle subscriptions.
         discoveredOpenAssets.forEach(::subscribeAsset)
         BullxDiagnostics.log("Assinaturas de candles M5 enviadas somente para ${discoveredOpenAssets.size} ativos abertos; ${discoveredClosedAssets.size} fechados/suspensos ignorados.")
-        if (open.isEmpty()) BullxDiagnostics.log("Nenhum ativo binário/turbo está aberto neste momento.")
+        if (open.isEmpty()) BullxDiagnostics.log("Nenhum ativo Digital está aberto neste momento.")
     }
 
     private fun handleMessage(root: JSONObject) {
