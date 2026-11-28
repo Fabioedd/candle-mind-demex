@@ -17,7 +17,9 @@ data class TradingSignal(
     val indicators: TechnicalIndicators,
     val marketCondition: MarketCondition,
     val reason: String,
-    val expiryMinutes: Int = 1 // For M1 timeframe
+    val expiryMinutes: Int = 5, // M5 expiry
+    val entryTime: LocalDateTime = timestamp.withSecond(0).withNano(0)
+        .withMinute(0).plusMinutes(((timestamp.minute / 5) + 1) * 5L)
 ) {
     @RequiresApi(Build.VERSION_CODES.O)
     fun isValid(): Boolean {
