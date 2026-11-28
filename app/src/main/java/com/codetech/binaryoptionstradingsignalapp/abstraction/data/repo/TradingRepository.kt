@@ -30,6 +30,11 @@ class TradingRepository @Inject constructor(
     private val updateIntervalMs = 10_000L
     // The current project remains in simulator mode until a documented live broker feed is integrated.
     private var useSimulator: Boolean = true
+    @Volatile private var minimumConfidence: Int? = 70
+
+    fun setMinimumConfidence(value: Int?) {
+        minimumConfidence = value?.coerceIn(0, 100)
+    }
     private val tag = "TradingRepo"
 
     @RequiresApi(Build.VERSION_CODES.O)
@@ -84,9 +89,9 @@ class TradingRepository @Inject constructor(
                     if (useSimulator && millisToClose in 1L..60_000L &&
                         !alreadySignalled && history.size >= minCandlesForSignal
                     ) {
-                        val signal = signalGenerator.generateSignal(pair, history)
+                        val signal = signalGenerator.generateSignal(pair, history, minimumConfidence)
                         if (signal != null && signal.type != SignalType.NONE &&
-                            signal.confidence >= SignalGenerator.MIN_CONFIDENCE
+                            (minimumConfidence == null || signal.confidence >= minimumConfidence!!)
                         ) {
                             lastSignalBucket[pair] = currentBucket
                             Log.i(tag, "SIGNAL: ${pair.name} ${signal.type} score=${signal.confidence}/100")
