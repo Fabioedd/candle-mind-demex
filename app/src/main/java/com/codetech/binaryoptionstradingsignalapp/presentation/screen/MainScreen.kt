@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
@@ -44,9 +47,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import com.codetech.binaryoptionstradingsignalapp.presentation.viewmodel.TradingViewModel
 import kotlinx.coroutines.delay
@@ -60,6 +67,8 @@ fun MainScreen(
     viewModel: TradingViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val connectionLogs by BullxDiagnostics.lines.collectAsState()
+    val clipboardManager = LocalClipboardManager.current
     var showHistorySheet by remember { mutableStateOf(false) }
     var bullxEmail by remember { mutableStateOf("") }
     var bullxPassword by remember { mutableStateOf("") }
@@ -197,6 +206,40 @@ fun MainScreen(
                                 Text("DESCONECTAR")
                             }
                         }
+                    }
+                }
+
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("LOG DA CONEXÃO", fontWeight = FontWeight.Bold)
+                            Button(
+                                onClick = {
+                                    clipboardManager.setText(AnnotatedString(BullxDiagnostics.exportText()))
+                                },
+                                enabled = connectionLogs.isNotEmpty()
+                            ) { Text("COPIAR LOG") }
+                        }
+                        Text(
+                            text = if (connectionLogs.isEmpty()) "O registro aparecerá aqui quando você apertar CONECTAR."
+                                else connectionLogs.takeLast(35).joinToString("\\n"),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(rememberScrollState()),
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            "O log oculta senha, e-mail, cookies e dados de sessão.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
