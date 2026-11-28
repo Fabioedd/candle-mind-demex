@@ -225,9 +225,34 @@ class BullxReadOnlyClient(
         val now = System.currentTimeMillis() / 1000
         val open = linkedMapOf<Int, MarketAsset>()
         val closed = linkedMapOf<Int, MarketAsset>()
-        listOf("digital").forEach { marketType ->
-            val section = msg.optJSONObject(marketType) ?: return@forEach
-            val actives = section.optJSONObject("actives") ?: return@forEach
+        // Bullx's initialization payload may expose its Digital instruments
+        // under "digital" or, in older protocol versions, under "turbo".
+        // Never read "binary" here: Binary assets must not enter this app's scan.
+        val digitalSection = msg.optJSONObject("digital")
+        val legacyDigitalSection = if (digitalSection == null) msg.optJSONObject("turbo") else null
+        val catalogSection = digitalSection ?: legacyDigitalSection
+        val catalogLabel = when {
+            digitalSection != null -> "digital"
+            legacyDigitalSection != null -> "turbo (legacy Digital feed)"
+            else -> "not-found"
+        }
+        BullxDiagnostics.log(
+            "Leitura do catálogo de opções Digitais: seção=$catalogLabel; " +
+                "chaves-raiz=${msg.keys().asSequence().joinToString(",")}."
+        )
+        if (catalogSection == null) {
+            BullxDiagnostics.log("Catálogo Digital não reconhecido; nenhum ativo será inventado nem serão usados ativos Binary.")
+            onAssets(emptyList(), emptyList())
+            return
+        }
+        run {
+            val section = catalogSection
+            val actives = section.optJSONObject("actives")
+            if (actives == null) {
+                BullxDiagnostics.log("Seção $catalogLabel recebida sem objeto actives; chaves da seção=${section.keys().asSequence().joinToString(",")}.")
+                onAssets(emptyList(), emptyList())
+                return
+            }
             val keys = actives.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
