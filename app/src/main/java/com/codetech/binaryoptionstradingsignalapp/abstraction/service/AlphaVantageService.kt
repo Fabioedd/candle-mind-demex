@@ -50,7 +50,7 @@ class AlphaVantageService @Inject constructor() {
                         "&outputsize=compact"
                 
                 val response = URL(url).readText()
-                parseAlphaVantageResponse(response)
+                parseAlphaVantageResponse(response, interval)
             } catch (e: Exception) {
                 e.printStackTrace()
                 emptyList()
@@ -59,12 +59,12 @@ class AlphaVantageService @Inject constructor() {
     }
     
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun parseAlphaVantageResponse(response: String): List<Candle> {
+    private fun parseAlphaVantageResponse(response: String, interval: String): List<Candle> {
         val candles = mutableListOf<Candle>()
         
         try {
             val json = JSONObject(response)
-            val timeSeries = json.optJSONObject("Time Series FX (1min)") ?: return emptyList()
+            val timeSeries = json.optJSONObject("Time Series FX ($interval)") ?: return emptyList()
             
             timeSeries.keys().forEach { timestamp ->
                 val data = timeSeries.getJSONObject(timestamp)
