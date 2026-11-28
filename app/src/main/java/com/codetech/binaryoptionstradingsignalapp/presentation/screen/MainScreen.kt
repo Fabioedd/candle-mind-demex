@@ -226,6 +226,21 @@ fun MainScreen(
                     )
                 }
 
+                Text(
+                    "ABERTOS: " + uiState.openPairs.joinToString(", ") { it.displayName },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 2
+                )
+                Text(
+                    "FECHADOS/SUSPENSOS: " + uiState.closedPairs.joinToString(", ") { it.displayName }.ifBlank { "nenhum" },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
+                )
+
                 ScoreboardCard(
                     wins = uiState.wins,
                     losses = uiState.losses,
