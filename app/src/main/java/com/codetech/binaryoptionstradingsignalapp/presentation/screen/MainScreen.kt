@@ -44,9 +44,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
+import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import com.codetech.binaryoptionstradingsignalapp.presentation.viewmodel.TradingViewModel
 import kotlinx.coroutines.delay
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,22 +60,23 @@ fun MainScreen(
     val uiState by viewModel.uiState.collectAsState()
     var showHistorySheet by remember { mutableStateOf(false) }
 
-    // Keep the current alert visible until the next M5 candle actually starts.
+    // Keep the main alert highlighted until its scheduled M5 entry time.
+    // Afterwards it remains available in the compact recent-signals list.
     LaunchedEffect(uiState.currentSignal) {
         val activeSignal = uiState.currentSignal ?: return@LaunchedEffect
         val entryMillis = activeSignal.entryTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         while (System.currentTimeMillis() < entryMillis) delay(500L)
         viewModel.dismissSignal()
     }
-    
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { 
+                title = {
                     Text(
-                        "Binary Options Signals",
+                        if (uiState.isMonitoring) "Candle Mind DEMEX • Ao vivo" else "Candle Mind DEMEX",
                         fontWeight = FontWeight.Bold
-                    ) 
+                    )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -82,7 +86,7 @@ fun MainScreen(
                     IconButton(onClick = { showHistorySheet = true }) {
                         Icon(
                             Icons.Default.History,
-                            contentDescription = "History",
+                            contentDescription = "Histórico",
                             tint = MaterialTheme.colorScheme.onPrimary
                         )
                     }
@@ -96,120 +100,284 @@ fun MainScreen(
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background)
         ) {
+            // Keep the simulator disclaimer visible without taking over the screen.
             Text(
                 text = "MODO DE TESTE — DADOS SIMULADOS; SEM CONEXÃO COM A BULLEX",
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.errorContainer)
-                    .padding(8.dp),
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
                 color = MaterialTheme.colorScheme.onErrorContainer,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold
             )
 
-            // Minimum confidence selector
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text("CONFIANÇA MÍNIMA", fontWeight = FontWeight.Bold)
-                Text(
-                    text = uiState.minimumConfidence?.let { "Filtro ativo: somente sinais com $it% ou mais" } ?: "Filtro fechado: aceita qualquer pontuação técnica",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Fechado", "60%", "70%", "80%").forEach { option ->
-                        val value = when (option) { "Fechado" -> null; "60%" -> 60; "70%" -> 70; else -> 80 }
-                        val selected = uiState.minimumConfidence == value
-                        Button(
-                            onClick = { viewModel.setMinimumConfidence(value) },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        ) { Text(option, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+            if (!uiState.isMonitoring) {
+                // Setup screen: choose confidence and assets before starting.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text("CONFIANÇA MÍNIMA", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = uiState.minimumConfidence?.let {
+                            "Filtro ativo: somente sinais com $it% ou mais"
+                        } ?: "Filtro desativado: aceita qualquer pontuação técnica",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("Desativado", "60%", "70%", "80%").forEach { option ->
+                            val value = when (option) {
+                                "Desativado" -> null
+                                "60%" -> 60
+                                "70%" -> 70
+                                else -> 80
+                            }
+                            val selected = uiState.minimumConfidence == value
+                            Button(
+                                onClick = { viewModel.setMinimumConfidence(value) },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                    horizontal = 2.dp,
+                                    vertical = 8.dp
+                                ),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            ) {
+                                Text(option, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
                 }
-            }
 
-            // Current Signal Alert
-            AnimatedVisibility(
-                visible = uiState.currentSignal != null,
-                enter = slideInVertically() + fadeIn(),
-                exit = slideOutVertically() + fadeOut()
-            ) {
-                uiState.currentSignal?.let { signal ->
-                    SignalAlertCard(
-                        signal = signal,
-                        onDismiss = { viewModel.dismissSignal() }
+                PairSelectionSection(
+                    selectedPairs = uiState.selectedPairs,
+                    onPairToggle = { viewModel.togglePairSelection(it) },
+                    isMonitoring = false
+                )
+
+                ControlButtons(
+                    isMonitoring = false,
+                    onStartMonitoring = { viewModel.startMonitoring() },
+                    onStopMonitoring = { viewModel.stopMonitoring() },
+                    selectedPairsCount = uiState.selectedPairs.size
+                )
+            } else {
+                // Clean monitoring screen: scoreboard, one highlighted signal and compact history.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            "MONITORAMENTO ATIVO",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "${uiState.selectedPairs.size} ativo(s) selecionado(s) • M5",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        "● ONLINE",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-            }
-            
-            if (uiState.isMonitoring && uiState.currentSignal == null) {
-                Text(
-                    text = "ANALISANDO A PRÓXIMA ENTRADA — confiança mínima: ${uiState.minimumConfidence?.let { "$it/100" } ?: "desativada"}",
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-            }
 
-            // Error Message
-            uiState.error?.let { error ->
-                ErrorBanner(
-                    message = error,
-                    onDismiss = { viewModel.clearError() }
+                ScoreboardCard(
+                    wins = uiState.wins,
+                    losses = uiState.losses,
+                    draws = uiState.draws,
+                    pendingResults = uiState.pendingResults
                 )
-            }
-            
-            // Pair Selection
-            PairSelectionSection(
-                selectedPairs = uiState.selectedPairs,
-                onPairToggle = { viewModel.togglePairSelection(it) },
-                isMonitoring = uiState.isMonitoring
-            )
-            
-            // Control Buttons
-            ControlButtons(
-                isMonitoring = uiState.isMonitoring,
-                onStartMonitoring = { viewModel.startMonitoring() },
-                onStopMonitoring = { viewModel.stopMonitoring() },
-                selectedPairsCount = uiState.selectedPairs.size
-            )
-            
-            // Persistent scoreboard for simulated signal outcomes
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                    Text("PLACAR SIMULADO (NÃO É RESULTADO DA BULLEX)", fontWeight = FontWeight.Bold)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("WIN: ${uiState.wins}")
-                        Text("LOSS: ${uiState.losses}")
-                        Text("DRAW: ${uiState.draws}")
+
+                AnimatedVisibility(
+                    visible = uiState.currentSignal != null,
+                    enter = slideInVertically() + fadeIn(),
+                    exit = slideOutVertically() + fadeOut()
+                ) {
+                    uiState.currentSignal?.let { signal ->
+                        SignalAlertCard(
+                            signal = signal,
+                            onDismiss = { viewModel.dismissSignal() }
+                        )
                     }
-                    val settled = uiState.wins + uiState.losses
-                    val accuracy = if (settled > 0) (uiState.wins * 100.0 / settled) else 0.0
-                    Text("Taxa de acerto simulada: ${String.format("%.1f", accuracy)}%")
-                    Text("Sinais aguardando resultado: ${uiState.pendingResults}")
                 }
-            }
 
-            // Monitoring Status
-            if (uiState.isMonitoring) {
+                if (uiState.currentSignal == null) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                "AGUARDANDO SINAIS",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                "O sistema está analisando os ativos selecionados. O próximo sinal confirmado aparecerá aqui.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                val previousSignals = uiState.signalHistory
+                    .filter { it.type != SignalType.NONE && it.isValid() && it != uiState.currentSignal }
+                    .take(4)
+                if (previousSignals.isNotEmpty()) {
+                    Text(
+                        "SINAIS ANTERIORES",
+                        modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp),
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    previousSignals.forEach { signal ->
+                        CompactSignalCard(signal)
+                    }
+                }
+
+                uiState.error?.let { error ->
+                    ErrorBanner(
+                        message = error,
+                        onDismiss = { viewModel.clearError() }
+                    )
+                }
+
                 MonitoringStatusSection(
                     pairStatuses = uiState.pairStatuses.values.toList()
                 )
+
+                ControlButtons(
+                    isMonitoring = true,
+                    onStartMonitoring = { viewModel.startMonitoring() },
+                    onStopMonitoring = { viewModel.stopMonitoring() },
+                    selectedPairsCount = uiState.selectedPairs.size
+                )
+            }
+
+            if (!uiState.isMonitoring) {
+                ScoreboardCard(
+                    wins = uiState.wins,
+                    losses = uiState.losses,
+                    draws = uiState.draws,
+                    pendingResults = uiState.pendingResults
+                )
+                uiState.error?.let { error ->
+                    ErrorBanner(
+                        message = error,
+                        onDismiss = { viewModel.clearError() }
+                    )
+                }
             }
         }
-        
-        // History Bottom Sheet
+
         if (showHistorySheet) {
             HistoryBottomSheet(
                 signals = uiState.signalHistory,
                 onDismiss = { showHistorySheet = false },
                 onClearHistory = { viewModel.clearHistory() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScoreboardCard(
+    wins: Int,
+    losses: Int,
+    draws: Int,
+    pendingResults: Int
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp)
+        ) {
+            Text("PLACAR SIMULADO", fontWeight = FontWeight.Bold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("WIN: $wins", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text("LOSS: $losses", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                Text("DRAW: $draws")
+            }
+            val settled = wins + losses
+            val accuracy = if (settled > 0) wins * 100.0 / settled else 0.0
+            Text("Taxa de acerto simulada: ${String.format("%.1f", accuracy)}%")
+            Text("Sinais aguardando resultado: $pendingResults")
+        }
+    }
+}
+
+@Composable
+private fun CompactSignalCard(signal: TradingSignal) {
+    val isBuy = signal.type == SignalType.BUY
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 3.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isBuy) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.errorContainer
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    "${if (isBuy) "COMPRA" else "VENDA"} • ${signal.pair.displayName}",
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Entrada ${signal.entryTime.format(DateTimeFormatter.ofPattern("HH:mm"))} • M${signal.expiryMinutes}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Text(
+                "${signal.confidence}/100",
+                fontWeight = FontWeight.Bold
             )
         }
     }
