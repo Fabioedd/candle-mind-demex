@@ -29,7 +29,7 @@ import kotlin.coroutines.resumeWithException
  */
 class BullxReadOnlyClient(
     private val onStatus: (Status) -> Unit,
-    private val onCandles: (assetCode: String, candles: List<BrokerCandle>) -> Unit,
+    private val onCandles: (assetCode: String, candles: List<BrokerCandle>, isLiveUpdate: Boolean) -> Unit,
     private val onAssets: (open: List<MarketAsset>, closed: List<MarketAsset>) -> Unit
 ) {
     enum class Status { DISCONNECTED, AUTHENTICATING, CONNECTING, CONNECTED, ERROR }
@@ -254,7 +254,7 @@ class BullxReadOnlyClient(
         discoveredClosedAssets = onlyClosed.values.toList()
         BullxDiagnostics.log("Catálogo Bullx: ${discoveredOpenAssets.size} ativo(s) aberto(s), ${discoveredClosedAssets.size} fechado(s)/suspenso(s).")
         onAssets(discoveredOpenAssets, discoveredClosedAssets)
-        discoveredOpenAssets.forEach(::subscribeAsset)
+        assetsById.values.forEach(::subscribeAsset)
         if (open.isEmpty()) BullxDiagnostics.log("Nenhum ativo binário/turbo está aberto neste momento.")
     }
 
@@ -294,14 +294,14 @@ class BullxReadOnlyClient(
                     else -> emptyList()
                 }
                 BullxDiagnostics.log("Histórico Bullx recebido: ativo=${asset ?: "não identificado"}; request_id=${requestId.ifBlank { "ausente" }}; tipo=${payload?.javaClass?.simpleName ?: "ausente"}; candles válidos=${parsed.size}.")
-                if (asset != null && parsed.isNotEmpty()) onCandles(asset, parsed)
+                if (asset != null && parsed.isNotEmpty()) onCandles(asset, parsed, false)
                 else if (asset == null) BullxDiagnostics.log("Histórico recebido sem identificação do ativo; não será associado a um par incorreto.")
             }
             "candle-generated" -> {
                 if (asset == null) return
                 val candle = parseCandle(msg) ?: return
                 BullxDiagnostics.log("Atualização de candle recebida para $asset.")
-                onCandles(asset, listOf(candle))
+                onCandles(asset, listOf(candle), true)
             }
             "candles-generated" -> {
                 if (asset == null) return
@@ -312,7 +312,7 @@ class BullxReadOnlyClient(
                     else -> emptyList()
                 }
                 BullxDiagnostics.log("Candles gerados recebidos para $asset: ${parsed.size} válidos.")
-                if (parsed.isNotEmpty()) onCandles(asset, parsed)
+                if (parsed.isNotEmpty()) onCandles(asset, parsed, true)
             }
             else -> BullxDiagnostics.log("Mensagem '$name' recebida; campos de msg=${msg.keys().asSequence().joinToString(",")}.")
         }
