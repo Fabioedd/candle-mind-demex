@@ -26,7 +26,8 @@ import java.time.ZoneId
 import javax.inject.Inject
 
 data class TradingUiState(
-    val selectedPairs: Set<CurrencyPair> = emptySet(),
+    val openPairs: List<CurrencyPair> = emptyList(),
+    val closedPairs: List<CurrencyPair> = emptyList(),
     val pairStatuses: Map<CurrencyPair, PairStatus> = emptyMap(),
     val currentSignal: TradingSignal? = null,
     val signalHistory: List<TradingSignal> = emptyList(),
@@ -36,7 +37,6 @@ data class TradingUiState(
     val losses: Int = 0,
     val draws: Int = 0,
     val pendingResults: Int = 0,
-    val minimumConfidence: Int? = 70,
     val bullxStatus: String = "Desconectado",
     val isBullxConnected: Boolean = false
 )
@@ -53,7 +53,6 @@ class TradingViewModel @Inject constructor(
     private val monitoringJobs = mutableMapOf<CurrencyPair, Job>()
     private val maxSignalHistory = 20
     private val statsPrefs = appContext.getSharedPreferences("simulated_signal_stats", Context.MODE_PRIVATE)
-    private val settingsPrefs = appContext.getSharedPreferences("signal_settings", Context.MODE_PRIVATE)
     private val trackedSignals = mutableSetOf<String>()
     private val resultJobs = mutableMapOf<String, Job>()
 
@@ -61,10 +60,8 @@ class TradingViewModel @Inject constructor(
         _uiState.update { it.copy(
             wins = statsPrefs.getInt("wins", 0),
             losses = statsPrefs.getInt("losses", 0),
-            draws = statsPrefs.getInt("draws", 0),
-            minimumConfidence = if (settingsPrefs.contains("minimum_confidence")) settingsPrefs.getInt("minimum_confidence", 70).takeIf { it >= 0 } else 70
+            draws = statsPrefs.getInt("draws", 0)
         ) }
-        repository.setMinimumConfidence(_uiState.value.minimumConfidence)
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
@@ -103,45 +100,27 @@ class TradingViewModel @Inject constructor(
         resultJobs[key] = job
     }
     
-    fun setMinimumConfidence(value: Int?) {
-        val normalized = value?.coerceIn(0, 100)
-        settingsPrefs.edit().putInt("minimum_confidence", normalized ?: -1).apply()
-        repository.setMinimumConfidence(normalized)
-        _uiState.update { it.copy(minimumConfidence = normalized) }
-    }
-
-    // Toggle pair selection
-    fun togglePairSelection(pair: CurrencyPair) {
-        if (_uiState.value.isBullxConnected) {
-            disconnectBullx()
-            _uiState.update { it.copy(error = "Lista de ativos alterada. Conecte novamente à Bullx para atualizar as assinaturas.") }
-        }
-        val currentPairs = _uiState.value.selectedPairs.toMutableSet()
-        
-        if (currentPairs.contains(pair)) {
-            currentPairs.remove(pair)
-            stopMonitoringPair(pair)
-        } else {
-            currentPairs.add(pair)
-        }
-        
-        _uiState.update { it.copy(selectedPairs = currentPairs) }
-    }
-    
     fun connectBullx(email: String, password: String) {
-        val pairs = _uiState.value.selectedPairs
-        if (pairs.isEmpty()) {
-            _uiState.update { it.copy(error = "Selecione pelo menos um ativo OTC.") }
-            return
-        }
         viewModelScope.launch {
-            _uiState.update { it.copy(bullxStatus = "Conectando à Bullx...", error = null) }
-            runCatching { withContext(Dispatchers.IO) { repository.connectBullx(email.trim(), password, pairs) } }
+            _uiState.update { it.copy(bullxStatus = "Conectando e buscando ativos na Bullx...", error = null) }
+            runCatching { withContext(Dispatchers.IO) { repository.connectBullx(email.trim(), password) } }
                 .onSuccess {
-                    _uiState.update { it.copy(isBullxConnected = true, bullxStatus = "Conectado à Bullx") }
+                    _uiState.update { it.copy(
+                        isBullxConnected = true,
+                        bullxStatus = "Bullx conectada • ativos atualizados",
+                        openPairs = repository.getOpenPairs(),
+                        closedPairs = repository.getClosedPairs()
+                    ) }
+                    startMonitoring()
                 }
                 .onFailure { error ->
-                    _uiState.update { it.copy(isBullxConnected = false, bullxStatus = "Falha na conexão", error = error.message ?: "Não foi possível conectar à Bullx.") }
+                    _uiState.update { it.copy(
+                        isBullxConnected = false,
+                        bullxStatus = "Falha na conexão",
+                        openPairs = emptyList(),
+                        closedPairs = repository.getClosedPairs(),
+                        error = error.message ?: "Não foi possível conectar à Bullx."
+                    ) }
                 }
         }
     }
@@ -149,18 +128,18 @@ class TradingViewModel @Inject constructor(
     fun disconnectBullx() {
         stopMonitoring()
         repository.disconnectBullx()
-        _uiState.update { it.copy(isBullxConnected = false, bullxStatus = "Desconectado") }
+        _uiState.update { it.copy(isBullxConnected = false, isMonitoring = false, openPairs = emptyList(), closedPairs = emptyList(), pairStatuses = emptyMap(), bullxStatus = "Desconectado") }
     }
 
-    // Start monitoring all selected pairs
+    // Start monitoring every market classified as open by the broker catalog.
     @RequiresApi(Build.VERSION_CODES.O)
     suspend fun startMonitoring() {
-        val pairs = _uiState.value.selectedPairs
-        
+        val pairs = repository.getOpenPairs()
         if (pairs.isEmpty()) {
-            _uiState.update { it.copy(error = "Selecione pelo menos um ativo OTC.") }
+            _uiState.update { it.copy(error = "A Bullx não informou ativos abertos para análise.") }
             return
         }
+        _uiState.update { it.copy(openPairs = pairs, closedPairs = repository.getClosedPairs()) }
         if (!_uiState.value.isBullxConnected) {
             _uiState.update { it.copy(error = "Conecte à Bullx e aguarde a chegada dos candles antes de iniciar.") }
             return
