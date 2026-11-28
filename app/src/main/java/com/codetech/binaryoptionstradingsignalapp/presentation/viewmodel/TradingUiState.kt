@@ -34,7 +34,9 @@ data class TradingUiState(
     val losses: Int = 0,
     val draws: Int = 0,
     val pendingResults: Int = 0,
-    val minimumConfidence: Int? = 70
+    val minimumConfidence: Int? = 70,
+    val bullxStatus: String = "Desconectado",
+    val isBullxConnected: Boolean = false
 )
 
 @HiltViewModel
@@ -120,6 +122,30 @@ class TradingViewModel @Inject constructor(
         _uiState.update { it.copy(selectedPairs = currentPairs) }
     }
     
+    fun connectBullx(email: String, password: String) {
+        val pairs = _uiState.value.selectedPairs
+        if (pairs.isEmpty()) {
+            _uiState.update { it.copy(error = "Selecione pelo menos um ativo OTC.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(bullxStatus = "Conectando à Bullx...", error = null) }
+            runCatching { repository.connectBullx(email.trim(), password, pairs) }
+                .onSuccess {
+                    _uiState.update { it.copy(isBullxConnected = true, bullxStatus = "Conectado à Bullx") }
+                }
+                .onFailure { error ->
+                    _uiState.update { it.copy(isBullxConnected = false, bullxStatus = "Falha na conexão", error = error.message ?: "Não foi possível conectar à Bullx.") }
+                }
+        }
+    }
+
+    fun disconnectBullx() {
+        stopMonitoring()
+        repository.disconnectBullx()
+        _uiState.update { it.copy(isBullxConnected = false, bullxStatus = "Desconectado") }
+    }
+
     // Start monitoring all selected pairs
     @RequiresApi(Build.VERSION_CODES.O)
     suspend fun startMonitoring() {
