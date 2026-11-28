@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import java.time.ZoneId
 import javax.inject.Inject
@@ -130,7 +132,7 @@ class TradingViewModel @Inject constructor(
         }
         viewModelScope.launch {
             _uiState.update { it.copy(bullxStatus = "Conectando à Bullx...", error = null) }
-            runCatching { repository.connectBullx(email.trim(), password, pairs) }
+            runCatching { withContext(Dispatchers.IO) { repository.connectBullx(email.trim(), password, pairs) } }
                 .onSuccess {
                     _uiState.update { it.copy(isBullxConnected = true, bullxStatus = "Conectado à Bullx") }
                 }
