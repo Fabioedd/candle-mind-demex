@@ -52,6 +52,7 @@ class TradingViewModel @Inject constructor(
     val uiState: StateFlow<TradingUiState> = _uiState.asStateFlow()
     
     private var monitoringJob: Job? = null
+    private var catalogSyncJob: Job? = null
     private val maxSignalHistory = 20
     private val statsPrefs = appContext.getSharedPreferences("simulated_signal_stats", Context.MODE_PRIVATE)
     private val trackedSignals = mutableSetOf<String>()
@@ -220,7 +221,36 @@ class TradingViewModel @Inject constructor(
                     repository.initializePair(pair)
                     updatePairStatus(pair, true)
                 }
-                BullxDiagnostics.log("Monitoramento M5 iniciado; ${pairs.size} ativo(s) aberto(s) no primeiro ciclo. Aguardando/atualizando catálogo em segundo plano.")
+                BullxDiagnostics.log("Monitoramento M5 iniciado; ${pairs.size} ativo(s) Digital(is) aberto(s) no primeiro ciclo. A varredura do catálogo Digital continuará em segundo plano.")
+
+                // Keep the screen's open/closed lists synchronized with each
+                // Digital catalog refresh, and initialize newly-opened assets.
+                catalogSyncJob?.cancel()
+                catalogSyncJob = viewModelScope.launch {
+                    val initialized = mutableSetOf<CurrencyPair>()
+                    while (true) {
+                        val currentOpen = repository.getOpenPairs()
+                        val currentClosed = repository.getClosedPairs()
+                        currentOpen.filter { initialized.add(it) }.forEach { pair ->
+                            repository.initializePair(pair)
+                            updatePairStatus(pair, true)
+                            BullxDiagnostics.log("Ativo Digital disponível e adicionado à análise M5: ${pair.displayName}.")
+                        }
+                        _uiState.update { state ->
+                            val statuses = state.pairStatuses.toMutableMap()
+                            currentClosed.forEach { pair ->
+                                statuses[pair]?.let { statuses[pair] = it.copy(isMonitoring = false) }
+                            }
+                            state.copy(
+                                openPairs = currentOpen,
+                                closedPairs = currentClosed,
+                                pairStatuses = statuses
+                            )
+                        }
+                        delay(3_000L)
+                    }
+                }
+
                 repository.monitorOpenPairs()
                     .catch { error ->
                         BullxDiagnostics.log(
@@ -254,6 +284,8 @@ class TradingViewModel @Inject constructor(
     fun stopMonitoring() {
         monitoringJob?.cancel()
         monitoringJob = null
+        catalogSyncJob?.cancel()
+        catalogSyncJob = null
         _uiState.update { state ->
             state.copy(
                 isMonitoring = false,
