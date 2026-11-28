@@ -11,6 +11,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AlphaVantageService
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxReadOnlyClient
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
 import com.codetech.binaryoptionstradingsignalapp.abstraction.simulator.MarketDataSimulator
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CompletableDeferred
@@ -37,10 +38,12 @@ class TradingRepository @Inject constructor(
 
     suspend fun connectBullx(email: String, password: String, pairs: Set<CurrencyPair>) {
         require(pairs.isNotEmpty()) { "Selecione ao menos um ativo OTC." }
+        BullxDiagnostics.log("Repositório: iniciando fluxo de conexão para ${pairs.size} ativo(s).")
         disconnectBullx()
         val firstMarketData = CompletableDeferred<Unit>()
         val client = BullxReadOnlyClient(
             onStatus = { status ->
+                BullxDiagnostics.log("Estado do cliente: $status.")
                 bullxStatus = status
                 if (status == BullxReadOnlyClient.Status.DISCONNECTED ||
                     status == BullxReadOnlyClient.Status.ERROR) bullxConnected = false
@@ -50,7 +53,10 @@ class TradingRepository @Inject constructor(
                 val converted = received.map { item ->
                     Candle(item.open, item.high, item.low, item.close, item.timestampSeconds * 1000L)
                 }.sortedBy { it.timestamp }
-                if (converted.isNotEmpty() && !firstMarketData.isCompleted) firstMarketData.complete(Unit)
+                if (converted.isNotEmpty() && !firstMarketData.isCompleted) {
+                    BullxDiagnostics.log("Primeiros dados reais recebidos: $pair com ${converted.size} candle(s).")
+                    firstMarketData.complete(Unit)
+                }
                 synchronized(candleHistory) {
                     val history = candleHistory.getOrPut(pair) { mutableListOf() }
                     converted.forEach { candle ->
@@ -65,9 +71,12 @@ class TradingRepository @Inject constructor(
         bullxClient = client
         try {
             client.connect(email, password, pairs.map { it.name }.toSet())
+            BullxDiagnostics.log("Login/WebSocket iniciado; aguardando candles por até 25 segundos.")
             withTimeout(25_000L) { firstMarketData.await() }
             bullxConnected = true
+            BullxDiagnostics.log("SUCESSO: feed de candles confirmado; conexão habilitada.")
         } catch (e: Exception) {
+            BullxDiagnostics.log("FALHA no repositório: ${e.javaClass.simpleName}: ${e.message ?: "sem detalhes"}.")
             bullxStatus = BullxReadOnlyClient.Status.ERROR
             bullxConnected = false
             client.close()
