@@ -150,6 +150,25 @@ fun MainScreen(
                 selectedPairsCount = uiState.selectedPairs.size
             )
             
+            // Persistent scoreboard for simulated signal outcomes
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text("PLACAR SIMULADO (NÃO É RESULTADO DA BULLEX)", fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("WIN: ${uiState.wins}")
+                        Text("LOSS: ${uiState.losses}")
+                        Text("DRAW: ${uiState.draws}")
+                    }
+                    val settled = uiState.wins + uiState.losses
+                    val accuracy = if (settled > 0) (uiState.wins * 100.0 / settled) else 0.0
+                    Text("Taxa de acerto simulada: ${String.format("%.1f", accuracy)}%")
+                    Text("Sinais aguardando resultado: ${uiState.pendingResults}")
+                }
+            }
+
             // Monitoring Status
             if (uiState.isMonitoring) {
                 MonitoringStatusSection(
