@@ -389,7 +389,7 @@ private fun ScoreboardCard(
             }
             val settled = wins + losses
             val accuracy = if (settled > 0) wins * 100.0 / settled else 0.0
-            Text("Taxa de acerto simulada: ${String.format("%.1f", accuracy)}%")
+            Text("Taxa de acerto: ${String.format("%.1f", accuracy)}%")
             Text("Sinais aguardando resultado: $pendingResults")
         }
     }
