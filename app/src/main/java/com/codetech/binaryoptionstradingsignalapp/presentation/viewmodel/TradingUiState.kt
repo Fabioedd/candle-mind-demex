@@ -33,7 +33,8 @@ data class TradingUiState(
     val wins: Int = 0,
     val losses: Int = 0,
     val draws: Int = 0,
-    val pendingResults: Int = 0
+    val pendingResults: Int = 0,
+    val minimumConfidence: Int? = 70
 )
 
 @HiltViewModel
@@ -48,6 +49,7 @@ class TradingViewModel @Inject constructor(
     private val monitoringJobs = mutableMapOf<CurrencyPair, Job>()
     private val maxSignalHistory = 20
     private val statsPrefs = appContext.getSharedPreferences("simulated_signal_stats", Context.MODE_PRIVATE)
+    private val settingsPrefs = appContext.getSharedPreferences("signal_settings", Context.MODE_PRIVATE)
     private val trackedSignals = mutableSetOf<String>()
     private val resultJobs = mutableMapOf<String, Job>()
 
@@ -55,8 +57,10 @@ class TradingViewModel @Inject constructor(
         _uiState.update { it.copy(
             wins = statsPrefs.getInt("wins", 0),
             losses = statsPrefs.getInt("losses", 0),
-            draws = statsPrefs.getInt("draws", 0)
+            draws = statsPrefs.getInt("draws", 0),
+            minimumConfidence = if (settingsPrefs.contains("minimum_confidence")) settingsPrefs.getInt("minimum_confidence", 70).takeIf { it >= 0 } else 70
         ) }
+        repository.setMinimumConfidence(_uiState.value.minimumConfidence)
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
@@ -95,6 +99,13 @@ class TradingViewModel @Inject constructor(
         resultJobs[key] = job
     }
     
+    fun setMinimumConfidence(value: Int?) {
+        val normalized = value?.coerceIn(0, 100)
+        settingsPrefs.edit().putInt("minimum_confidence", normalized ?: -1).apply()
+        repository.setMinimumConfidence(normalized)
+        _uiState.update { it.copy(minimumConfidence = normalized) }
+    }
+
     // Toggle pair selection
     fun togglePairSelection(pair: CurrencyPair) {
         val currentPairs = _uiState.value.selectedPairs.toMutableSet()
