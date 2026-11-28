@@ -25,6 +25,8 @@ data class CurrencyPair(
             USDCAD_OTC, USDCHF_OTC, NZDUSD_OTC, EURJPY_OTC
         )
 
+        val entries: List<CurrencyPair> get() = known
+
         fun valueOf(name: String): CurrencyPair =
             known.firstOrNull { it.name == name }
                 ?: CurrencyPair(name, name.replace('_', '/'))
