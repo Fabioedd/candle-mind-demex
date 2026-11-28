@@ -13,6 +13,8 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AlphaVanta
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxReadOnlyClient
 import com.codetech.binaryoptionstradingsignalapp.abstraction.simulator.MarketDataSimulator
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
@@ -37,6 +39,7 @@ class TradingRepository @Inject constructor(
     suspend fun connectBullx(email: String, password: String, pairs: Set<CurrencyPair>) {
         require(pairs.isNotEmpty()) { "Selecione ao menos um ativo OTC." }
         disconnectBullx()
+        val firstMarketData = CompletableDeferred<Unit>()
         val client = BullxReadOnlyClient(
             onStatus = { status ->
                 bullxStatus = status
@@ -48,6 +51,7 @@ class TradingRepository @Inject constructor(
                 val converted = received.map { item ->
                     Candle(item.open, item.high, item.low, item.close, item.timestampSeconds * 1000L)
                 }.sortedBy { it.timestamp }
+                if (converted.isNotEmpty() && !firstMarketData.isCompleted) firstMarketData.complete(Unit)
                 synchronized(candleHistory) {
                     val history = candleHistory.getOrPut(pair) { mutableListOf() }
                     converted.forEach { candle ->
@@ -62,6 +66,7 @@ class TradingRepository @Inject constructor(
         bullxClient = client
         try {
             client.connect(email, password, pairs.map { it.name }.toSet())
+            withTimeout(25_000L) { firstMarketData.await() }
             bullxConnected = true
         } catch (e: Exception) {
             bullxStatus = BullxReadOnlyClient.Status.ERROR
