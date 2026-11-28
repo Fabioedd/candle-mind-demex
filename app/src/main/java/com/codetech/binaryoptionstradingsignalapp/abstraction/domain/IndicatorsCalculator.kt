@@ -84,7 +84,7 @@ class IndicatorsCalculator {
     fun calculateIndicators(candles: List<Candle>): TechnicalIndicators? {
         if (candles.size < 210) return null
         val closePrices = candles.map { it.close }
-        val recentEma9 = closePrices.indices.takeLast(20).map { index ->
+        val recentEma9 = closePrices.indices.toList().takeLast(20).map { index ->
             calculateEMA(closePrices.take(index + 1), 9)
         }
         return TechnicalIndicators(
