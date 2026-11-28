@@ -29,12 +29,17 @@ data class TradingUiState(
     val currentSignal: TradingSignal? = null,
     val signalHistory: List<TradingSignal> = emptyList(),
     val isMonitoring: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val wins: Int = 0,
+    val losses: Int = 0,
+    val draws: Int = 0,
+    val pendingResults: Int = 0
 )
 
 @HiltViewModel
 class TradingViewModel @Inject constructor(
-    private val repository: TradingRepository
+    private val repository: TradingRepository,
+    @ApplicationContext private val appContext: Context
 ) : ViewModel() {
     
     private val _uiState = MutableStateFlow(TradingUiState())
@@ -42,6 +47,53 @@ class TradingViewModel @Inject constructor(
     
     private val monitoringJobs = mutableMapOf<CurrencyPair, Job>()
     private val maxSignalHistory = 20
+    private val statsPrefs = appContext.getSharedPreferences("simulated_signal_stats", Context.MODE_PRIVATE)
+    private val trackedSignals = mutableSetOf<String>()
+    private val resultJobs = mutableMapOf<String, Job>()
+
+    init {
+        _uiState.update { it.copy(
+            wins = statsPrefs.getInt("wins", 0),
+            losses = statsPrefs.getInt("losses", 0),
+            draws = statsPrefs.getInt("draws", 0)
+        ) }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun trackSignalResult(signal: TradingSignal) {
+        val key = "${signal.pair.name}-${signal.type}-${signal.entryTime}"
+        if (!trackedSignals.add(key)) return
+        _uiState.update { it.copy(pendingResults = it.pendingResults + 1) }
+        val job = viewModelScope.launch {
+            try {
+                val entryMillis = signal.entryTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val expiryMillis = entryMillis + signal.expiryMinutes * 60_000L
+                val wait = expiryMillis - System.currentTimeMillis()
+                if (wait > 0) delay(wait)
+                val closingPrice = repository.getCandles(signal.pair).lastOrNull()?.close ?: return@launch
+                val result = when {
+                    closingPrice == signal.price -> "draw"
+                    signal.type == SignalType.BUY && closingPrice > signal.price -> "win"
+                    signal.type == SignalType.SELL && closingPrice < signal.price -> "win"
+                    else -> "loss"
+                }
+                when (result) {
+                    "win" -> statsPrefs.edit().putInt("wins", _uiState.value.wins + 1).apply()
+                    "loss" -> statsPrefs.edit().putInt("losses", _uiState.value.losses + 1).apply()
+                    else -> statsPrefs.edit().putInt("draws", _uiState.value.draws + 1).apply()
+                }
+                _uiState.update { state -> when (result) {
+                    "win" -> state.copy(wins = state.wins + 1)
+                    "loss" -> state.copy(losses = state.losses + 1)
+                    else -> state.copy(draws = state.draws + 1)
+                } }
+            } finally {
+                _uiState.update { it.copy(pendingResults = (it.pendingResults - 1).coerceAtLeast(0)) }
+                resultJobs.remove(key)
+            }
+        }
+        resultJobs[key] = job
+    }
     
     // Toggle pair selection
     fun togglePairSelection(pair: CurrencyPair) {
@@ -141,6 +193,7 @@ class TradingViewModel @Inject constructor(
             )
         }
         addToHistory(signal)
+        if (signal.type != SignalType.NONE && signal.isValid()) trackSignalResult(signal)
     }
     
     private fun addToHistory(signal: TradingSignal) {
