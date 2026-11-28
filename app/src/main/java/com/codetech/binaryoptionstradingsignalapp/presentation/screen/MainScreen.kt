@@ -126,52 +126,7 @@ fun MainScreen(
             )
 
             if (!uiState.isMonitoring) {
-                // Setup screen: choose confidence and assets before starting.
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Text("CONFIANÇA MÍNIMA", fontWeight = FontWeight.Bold)
-                    Text(
-                        text = uiState.minimumConfidence?.let {
-                            "Filtro ativo: somente sinais com $it% ou mais"
-                        } ?: "Filtro desativado: aceita qualquer pontuação técnica",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf("Desativado", "60%", "70%", "80%").forEach { option ->
-                            val value = when (option) {
-                                "Desativado" -> null
-                                "60%" -> 60
-                                "70%" -> 70
-                                else -> 80
-                            }
-                            val selected = uiState.minimumConfidence == value
-                            Button(
-                                onClick = { viewModel.setMinimumConfidence(value) },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                    horizontal = 2.dp,
-                                    vertical = 8.dp
-                                ),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            ) {
-                                Text(option, maxLines = 1, style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                    }
-                }
-
+                // No asset picker or confidence threshold: Bullx catalog and strategy decide automatically.
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
@@ -197,9 +152,9 @@ fun MainScreen(
                             )
                             Button(
                                 onClick = { viewModel.connectBullx(bullxEmail, bullxPassword) },
-                                enabled = bullxEmail.isNotBlank() && bullxPassword.isNotBlank() && uiState.selectedPairs.isNotEmpty(),
+                                enabled = bullxEmail.isNotBlank() && bullxPassword.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("CONECTAR E RECEBER PREÇOS") }
+                            ) { Text("CONECTAR E ANALISAR ATIVOS ABERTOS") }
                         } else {
                             Text("A conexão está ativa para leitura de preços. Nenhuma operação será enviada.")
                             Button(onClick = { viewModel.disconnectBullx() }, modifier = Modifier.fillMaxWidth()) {
@@ -243,18 +198,6 @@ fun MainScreen(
                     }
                 }
 
-                PairSelectionSection(
-                    selectedPairs = uiState.selectedPairs,
-                    onPairToggle = { viewModel.togglePairSelection(it) },
-                    isMonitoring = false
-                )
-
-                ControlButtons(
-                    isMonitoring = false,
-                    onStartMonitoring = { viewModel.startMonitoring() },
-                    onStopMonitoring = { viewModel.stopMonitoring() },
-                    selectedPairsCount = uiState.selectedPairs.size
-                )
             } else {
                 // Clean monitoring screen: scoreboard, one highlighted signal and compact history.
                 Row(
@@ -271,7 +214,7 @@ fun MainScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "${uiState.selectedPairs.size} ativo(s) selecionado(s) • M5",
+                            "${uiState.openPairs.size} ativo(s) aberto(s) em análise • ${uiState.closedPairs.size} fechado(s) • M5",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -325,7 +268,7 @@ fun MainScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                "O sistema está analisando os ativos selecionados. O próximo sinal confirmado aparecerá aqui.",
+                                "O sistema está analisando automaticamente todos os ativos que a Bullx informou como abertos. O próximo sinal confirmado aparecerá aqui.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -363,7 +306,7 @@ fun MainScreen(
                     isMonitoring = true,
                     onStartMonitoring = { viewModel.startMonitoring() },
                     onStopMonitoring = { viewModel.stopMonitoring() },
-                    selectedPairsCount = uiState.selectedPairs.size
+                    selectedPairsCount = uiState.openPairs.size
                 )
             }
 
