@@ -68,7 +68,7 @@ class SignalGenerator(
             indicators = indicators,
             marketCondition = marketCondition,
             reason = generateReason(signal, indicators, lastCandle),
-            expiryMinutes = 1
+            expiryMinutes = 5
         )
     }
     
