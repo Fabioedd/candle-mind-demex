@@ -2,224 +2,121 @@ package com.codetech.binaryoptionstradingsignalapp.abstraction.domain
 
 import android.os.Build
 import androidx.annotation.RequiresApi
-import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
-import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.MarketCondition
-import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TechnicalIndicators
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
+import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
+import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.MarketCondition
+import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import java.time.LocalDateTime
 import kotlin.math.abs
 
 class SignalGenerator(
     val calculator: IndicatorsCalculator = IndicatorsCalculator()
 ) {
-    
-    // Generate signal from candles
+    companion object { const val MIN_CONFIDENCE = 80 }
+
     @RequiresApi(Build.VERSION_CODES.O)
     fun generateSignal(pair: CurrencyPair, candles: List<Candle>): TradingSignal? {
-        if (candles.size < 30) return null
-        
-        val lastCandle = candles.last()
+        if (candles.size < 210) return null
+        val candle = candles.last()
         val indicators = calculator.calculateIndicators(candles) ?: return null
-        
-        // Check market condition
-        val marketCondition = assessMarketCondition(candles, indicators)
-        
-        // Filter bad market conditions
-        if (shouldFilterSignal(indicators, marketCondition, lastCandle)) {
-            return TradingSignal(
-                pair = pair,
-                type = SignalType.NONE,
-                confidence = 0,
-                price = lastCandle.close,
-                timestamp = LocalDateTime.now(),
-                indicators = indicators,
-                marketCondition = marketCondition,
-                reason = "Market conditions not favorable: ${getFilterReason(indicators, marketCondition, lastCandle)}"
-            )
-        }
-        
-        // Generate signal based on indicators
-        val signal = analyzeIndicators(indicators, lastCandle)
-        
-        if (signal == SignalType.NONE) {
-            return TradingSignal(
-                pair = pair,
-                type = SignalType.NONE,
-                confidence = 0,
-                price = lastCandle.close,
-                timestamp = LocalDateTime.now(),
-                indicators = indicators,
-                marketCondition = marketCondition,
-                reason = "No clear signal"
-            )
-        }
-        
-        // Calculate confidence
-        val confidence = calculateConfidence(indicators, lastCandle, signal)
-        
-        return TradingSignal(
-            pair = pair,
-            type = signal,
-            confidence = confidence,
-            price = lastCandle.close,
-            timestamp = LocalDateTime.now(),
-            indicators = indicators,
-            marketCondition = marketCondition,
-            reason = generateReason(signal, indicators, lastCandle),
-            expiryMinutes = 5
-        )
-    }
-    
-    private fun assessMarketCondition(
-        candles: List<Candle>,
-        indicators: TechnicalIndicators
-    ): MarketCondition {
-        // Extreme RSI
-        if (indicators.rsi > 80 || indicators.rsi < 20) {
-            return MarketCondition.EXTREME
-        }
-        
-        // Flat EMA (slope near zero)
-        if (abs(indicators.emaSlope) < 0.0001) {
-            return MarketCondition.RANGING
-        }
-        
-        // Choppy candles (many small bodies)
-        val recentCandles = candles.takeLast(10)
-        val avgBody = recentCandles.map { it.body }.average()
-        val avgRange = recentCandles.map { it.totalRange }.average()
-        if (avgRange > 0 && (avgBody / avgRange) < 0.3) {
-            return MarketCondition.CHOPPY
-        }
-        
-        // Strong trend (high ADX)
-        if (indicators.adx > 25) {
-            return MarketCondition.TRENDING
-        }
-        
-        return MarketCondition.RANGING
-    }
-    
-    private fun shouldFilterSignal(
-        indicators: TechnicalIndicators,
-        condition: MarketCondition,
-        candle: Candle
-    ): Boolean {
-        // Filter extreme RSI (>80 or <20)
-        if (indicators.rsi > 80 || indicators.rsi < 20) return true
+        val condition = assessMarketCondition(candles, indicators)
 
-        // Filter flat EMA (very small slope)
-        if (abs(indicators.emaSlope) < 0.0001) return true
+        if (!candle.hasGoodQuality() || indicators.rsi !in 20.0..80.0 ||
+            indicators.adx < 20.0 || abs(indicators.emaSlope) < 0.0001
+        ) return noSignal(pair, candle, indicators, condition, "Filtros de qualidade/tendencia nao confirmados")
 
-        // Filter choppy market (low ADX < 15)
-        if (indicators.adx < 15) return true
+        val buyTrend = indicators.ema50 > indicators.ema200 &&
+            candle.close > indicators.ema200 &&
+            indicators.ema9 > indicators.ema20 &&
+            candle.close > indicators.ema9 &&
+            indicators.emaSlope > 0.0001
+        val sellTrend = indicators.ema50 < indicators.ema200 &&
+            candle.close < indicators.ema200 &&
+            indicators.ema9 < indicators.ema20 &&
+            candle.close < indicators.ema9 &&
+            indicators.emaSlope < -0.0001
 
-        // Filter poor candle quality
-        if (!candle.hasGoodQuality()) return true
-
-        return false
-    }
-    
-    private fun getFilterReason(
-        indicators: TechnicalIndicators,
-        condition: MarketCondition,
-        candle: Candle
-    ): String {
-        val reasons = mutableListOf<String>()
-        
-        if (indicators.rsi > 80) reasons.add("RSI overbought (${indicators.rsi.toInt()})")
-        if (indicators.rsi < 20) reasons.add("RSI oversold (${indicators.rsi.toInt()})")
-        if (abs(indicators.emaSlope) < 0.0001) reasons.add("Flat EMA")
-        if (indicators.adx < 15) reasons.add("Low ADX (${indicators.adx.toInt()})")
-        if (!candle.hasGoodQuality()) reasons.add("Poor candle quality")
-        
-        return reasons.joinToString(", ")
-    }
-    
-    private fun analyzeIndicators(
-        indicators: TechnicalIndicators,
-        candle: Candle
-    ): SignalType {
-        val price = candle.close
-        val ema9 = indicators.ema9
-        val ema20 = indicators.ema20
-        val rsi = indicators.rsi
-        val buyConditions = listOf(
-            price > ema9,
-            ema9 > ema20,
-            rsi in 40.0..70.0,
-            candle.hasGoodQuality(),
-            candle.isBullish
-        )
-        val sellConditions = listOf(
-            price < ema9,
-            ema9 < ema20,
-            rsi in 30.0..60.0,
-            candle.hasGoodQuality(),
-            !candle.isBullish
-        )
-        
-        val buyScore = buyConditions.count { it }
-        val sellScore = sellConditions.count { it }
-        
-        return when {
-            buyScore >= 3 -> SignalType.BUY
-            sellScore >= 3 -> SignalType.SELL
+        val buyRsi = indicators.rsi in 40.0..70.0
+        val sellRsi = indicators.rsi in 30.0..60.0
+        val signalType = when {
+            buyTrend && buyRsi && candle.isBullish -> SignalType.BUY
+            sellTrend && sellRsi && !candle.isBullish -> SignalType.SELL
             else -> SignalType.NONE
         }
-    }
-    
-    private fun calculateConfidence(
-        indicators: TechnicalIndicators,
-        candle: Candle,
-        signal: SignalType
-    ): Int {
-        var confidence = 50
-        
-        // ADX strength bonus (max +20)
-        confidence += ((indicators.adx / 50.0) * 20).toInt().coerceAtMost(20)
-        
-        // EMA alignment bonus (max +15)
-        val emaAlignment = abs(indicators.ema9 - indicators.ema20)
-        confidence += (emaAlignment * 10).toInt().coerceAtMost(15)
-        
-        // RSI position bonus (max +10)
-        val rsiOptimal = when (signal) {
-            SignalType.BUY -> indicators.rsi in 50.0..60.0
-            SignalType.SELL -> indicators.rsi in 40.0..50.0
-            else -> false
+        if (signalType == SignalType.NONE) {
+            return noSignal(pair, candle, indicators, condition, "Sem confluencia direcional suficiente")
         }
-        if (rsiOptimal) confidence += 10
-        
-        // Candle quality bonus (max +5)
-        if (candle.bodyPercentage > 50) confidence += 5
-        
-        return confidence.coerceIn(0, 100)
-    }
-    
-    private fun generateReason(
-        signal: SignalType,
-        indicators: TechnicalIndicators,
-        candle: Candle
-    ): String {
-        return when (signal) {
-            SignalType.BUY -> buildString {
-                append("BUY: Price above EMA9(${String.format("%.5f", indicators.ema9)}), ")
-                append("EMA9 > EMA20(${String.format("%.5f", indicators.ema20)}), ")
-                append("RSI: ${indicators.rsi.toInt()}, ")
-                append("ADX: ${indicators.adx.toInt()}, ")
-                append("Bullish candle with good quality")
-            }
-            SignalType.SELL -> buildString {
-                append("SELL: Price below EMA9(${String.format("%.5f", indicators.ema9)}), ")
-                append("EMA9 < EMA20(${String.format("%.5f", indicators.ema20)}), ")
-                append("RSI: ${indicators.rsi.toInt()}, ")
-                append("ADX: ${indicators.adx.toInt()}, ")
-                append("Bearish candle with good quality")
-            }
-            SignalType.NONE -> "No clear signal"
+
+        val confidence = calculateConfidence(indicators, candle, signalType)
+        if (confidence < MIN_CONFIDENCE) {
+            return noSignal(pair, candle, indicators, condition, "Pontuacao tecnica abaixo de $MIN_CONFIDENCE/100")
         }
+        val now = LocalDateTime.now()
+        return TradingSignal(
+            pair = pair,
+            type = signalType,
+            confidence = confidence,
+            price = candle.close,
+            timestamp = now,
+            indicators = indicators,
+            marketCondition = condition,
+            reason = generateReason(signalType, indicators, confidence),
+            expiryMinutes = 5,
+            entryTime = nextM5Boundary(now)
+        )
+    }
+
+    private fun nextM5Boundary(time: LocalDateTime): LocalDateTime {
+        val nextMinute = ((time.minute / 5) + 1) * 5
+        return time.withSecond(0).withNano(0).withMinute(0).plusMinutes(nextMinute.toLong())
+    }
+
+    private fun noSignal(pair: CurrencyPair, candle: Candle, indicators: TechnicalIndicators,
+        condition: MarketCondition, reason: String) = TradingSignal(
+        pair = pair, type = SignalType.NONE, confidence = 0, price = candle.close,
+        timestamp = LocalDateTime.now(), indicators = indicators,
+        marketCondition = condition, reason = reason
+    )
+
+    private fun assessMarketCondition(candles: List<Candle>, indicators: TechnicalIndicators): MarketCondition {
+        if (indicators.rsi > 80 || indicators.rsi < 20) return MarketCondition.EXTREME
+        if (abs(indicators.emaSlope) < 0.0001 || indicators.adx < 20) return MarketCondition.RANGING
+        val recent = candles.takeLast(10)
+        val avgBody = recent.map { it.body }.average()
+        val avgRange = recent.map { it.totalRange }.average()
+        if (avgRange > 0 && avgBody / avgRange < 0.3) return MarketCondition.CHOPPY
+        return if (indicators.adx > 25) MarketCondition.TRENDING else MarketCondition.RANGING
+    }
+
+    // Technical confluence score only; it is not a measured win probability.
+    private fun calculateConfidence(indicators: TechnicalIndicators, candle: Candle, signal: SignalType): Int {
+        val buy = signal == SignalType.BUY
+        var score = 0
+        val trendAligned = if (buy) indicators.ema50 > indicators.ema200 else indicators.ema50 < indicators.ema200
+        val fastAligned = if (buy) indicators.ema9 > indicators.ema20 else indicators.ema9 < indicators.ema20
+        val priceAligned = if (buy) candle.close > indicators.ema9 else candle.close < indicators.ema9
+        val slopeAligned = if (buy) indicators.emaSlope > 0 else indicators.emaSlope < 0
+        val rsiOptimal = if (buy) indicators.rsi in 50.0..65.0 else indicators.rsi in 35.0..50.0
+        if (trendAligned) score += 25
+        if (fastAligned) score += 15
+        if (priceAligned) score += 10
+        score += if (rsiOptimal) 15 else 10
+        score += when {
+            indicators.adx >= 25 -> 15
+            indicators.adx >= 20 -> 10
+            else -> 0
+        }
+        if (candle.hasGoodQuality()) score += 10
+        if ((buy && candle.isBullish) || (!buy && !candle.isBullish)) score += 5
+        if (slopeAligned) score += 5
+        return score.coerceIn(0, 100)
+    }
+
+    private fun generateReason(signal: SignalType, indicators: TechnicalIndicators, confidence: Int): String {
+        val direction = if (signal == SignalType.BUY) "COMPRA" else "VENDA"
+        return "$direction | Confluencia tecnica: $confidence/100 | EMA50/200 alinhadas | " +
+            "EMA9/20 alinhadas | RSI: ${indicators.rsi.toInt()} | DX: ${indicators.adx.toInt()}"
     }
 }
