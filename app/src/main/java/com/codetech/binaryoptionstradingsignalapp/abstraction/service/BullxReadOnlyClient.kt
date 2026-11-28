@@ -29,7 +29,8 @@ import kotlin.coroutines.resumeWithException
  */
 class BullxReadOnlyClient(
     private val onStatus: (Status) -> Unit,
-    private val onCandles: (assetCode: String, candles: List<BrokerCandle>) -> Unit
+    private val onCandles: (assetCode: String, candles: List<BrokerCandle>) -> Unit,
+    private val onAssets: (open: List<MarketAsset>, closed: List<MarketAsset>) -> Unit
 ) {
     enum class Status { DISCONNECTED, AUTHENTICATING, CONNECTING, CONNECTED, ERROR }
 
@@ -39,6 +40,13 @@ class BullxReadOnlyClient(
         val high: Double,
         val low: Double,
         val close: Double
+    )
+
+    data class MarketAsset(
+        val code: String,
+        val displayName: String,
+        val activeId: Int,
+        val isOpen: Boolean
     )
 
     private val cookieJar = object : CookieJar {
@@ -59,24 +67,18 @@ class BullxReadOnlyClient(
     @Volatile private var socket: WebSocket? = null
     @Volatile private var sessionId: String? = null
 
-    private val assets = linkedMapOf(
-        "EURUSD_OTC" to 76,
-        "GBPUSD_OTC" to 81,
-        "USDJPY_OTC" to 85,
-        "AUDUSD_OTC" to 2111,
-        "USDCAD_OTC" to 2112,
-        "USDCHF_OTC" to 78,
-        "NZDUSD_OTC" to 80,
-        "EURJPY_OTC" to 79
-    )
+    @Volatile private var assetsById: Map<Int, MarketAsset> = emptyMap()
+    @Volatile private var discoveredOpenAssets: List<MarketAsset> = emptyList()
+    @Volatile private var discoveredClosedAssets: List<MarketAsset> = emptyList()
 
-    suspend fun connect(email: String, password: String, selectedAssets: Set<String>) {
+    suspend fun connect(email: String, password: String) {
         require(email.isNotBlank() && password.isNotBlank()) { "Informe e-mail e senha." }
-        require(selectedAssets.isNotEmpty()) { "Selecione ao menos um ativo." }
-        require(selectedAssets.all { assets.containsKey(it) }) { "Ativo OTC não reconhecido." }
 
         BullxDiagnostics.clear()
-        BullxDiagnostics.log("Iniciando conexão. Ativos selecionados: ${selectedAssets.size}; período: M5.")
+        assetsById = emptyMap()
+        discoveredOpenAssets = emptyList()
+        discoveredClosedAssets = emptyList()
+        BullxDiagnostics.log("Iniciando conexão automática com o catálogo de ativos da Bullx; período: M5.")
         close()
         onStatus(Status.AUTHENTICATING)
         BullxDiagnostics.log("Etapa 1/4: preparando autenticação HTTPS em auth.trade.bull-ex.com.")
@@ -120,7 +122,7 @@ class BullxReadOnlyClient(
             val listener = object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     socket = webSocket
-                    BullxDiagnostics.log("Etapa 3/4: WebSocket aberto (HTTP ${response.code}). Enviando identificação de sessão e inscrições dos ativos.")
+                    BullxDiagnostics.log("Etapa 3/4: WebSocket aberto (HTTP ${response.code}). Solicitando o catálogo oficial de ativos.")
                     val sid = sessionId ?: run {
                         continuation.resumeWithException(IOException("Sessão Bullx ausente."))
                         return
@@ -131,33 +133,14 @@ class BullxReadOnlyClient(
                         .put("request_id", "demex-session")
                         .toString())
 
-                    selectedAssets.forEach { asset ->
-                        BullxDiagnostics.log("Solicitando candles M5 para $asset.")
-                        val activeId = assets.getValue(asset)
-                        webSocket.send(JSONObject()
-                            .put("name", "subscribeMessage")
-                            .put("msg", JSONObject()
-                                .put("name", "candles-generated")
-                                .put("params", JSONObject().put("routingFilters",
-                                    JSONObject().put("active_id", activeId.toString()))))
-                            .put("request_id", "demex-sub-$activeId")
-                            .toString())
-
-                        webSocket.send(JSONObject()
-                            .put("name", "sendMessage")
-                            .put("msg", JSONObject()
-                                .put("name", "get-candles")
-                                .put("version", "2.0")
-                                .put("body", JSONObject()
-                                    .put("active_id", activeId)
-                                    .put("split_normalization", true)
-                                    .put("size", 300)
-                                    .put("to", System.currentTimeMillis() / 1000)
-                                    .put("count", 250)
-                                    .put("", activeId)))
-                            .put("request_id", "demex-history-$activeId")
-                            .toString())
-                    }
+                    webSocket.send(JSONObject()
+                        .put("name", "sendMessage")
+                        .put("msg", JSONObject()
+                            .put("name", "get-initialization-data")
+                            .put("version", "4.0")
+                            .put("body", JSONObject()))
+                        .put("request_id", "demex-assets-catalog")
+                        .toString())
                     BullxDiagnostics.log("WebSocket aberto; aguardando a primeira resposta de candles (isso ainda não confirma feed ativo).")
                     // The socket handshake is not a live market-data connection.
                     // Keep CONNECTING until the repository receives valid candles.
@@ -193,6 +176,87 @@ class BullxReadOnlyClient(
         }
     }
 
+    private fun subscribeAsset(asset: MarketAsset) {
+        val ws = socket ?: return
+        val activeId = asset.activeId
+        BullxDiagnostics.log("Inscrevendo ativo aberto: ${asset.displayName} (ID $activeId), candles M5.")
+        ws.send(JSONObject()
+            .put("name", "subscribeMessage")
+            .put("msg", JSONObject()
+                .put("name", "candles-generated")
+                .put("params", JSONObject().put("routingFilters",
+                    JSONObject().put("active_id", activeId.toString()))))
+            .put("request_id", "demex-sub-$activeId")
+            .toString())
+        ws.send(JSONObject()
+            .put("name", "sendMessage")
+            .put("msg", JSONObject()
+                .put("name", "get-candles")
+                .put("version", "2.0")
+                .put("body", JSONObject()
+                    .put("active_id", activeId)
+                    .put("split_normalization", true)
+                    .put("size", 300)
+                    .put("to", System.currentTimeMillis() / 1000)
+                    .put("count", 250)
+                    .put("", activeId)))
+            .put("request_id", "demex-history-$activeId")
+            .toString())
+    }
+
+    private fun parseAssetCatalog(msg: JSONObject) {
+        val now = System.currentTimeMillis() / 1000
+        val open = linkedMapOf<Int, MarketAsset>()
+        val closed = linkedMapOf<Int, MarketAsset>()
+        listOf("binary", "turbo").forEach { marketType ->
+            val section = msg.optJSONObject(marketType) ?: return@forEach
+            val actives = section.optJSONObject("actives") ?: return@forEach
+            val keys = actives.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val activeId = key.toIntOrNull() ?: continue
+                val item = actives.optJSONObject(key) ?: continue
+                val rawName = item.optString("name").ifBlank { key }
+                val code = rawName.substringAfter('.', rawName)
+                val enabled = item.optBoolean("enabled", false)
+                val suspended = item.optBoolean("is_suspended", false)
+                val schedule = item.optJSONArray("schedule")
+                var inSchedule = true
+                if (schedule != null && schedule.length() > 0) {
+                    inSchedule = false
+                    for (i in 0 until schedule.length()) {
+                        val slot = schedule.opt(i)
+                        val start: Long
+                        val end: Long
+                        when (slot) {
+                            is JSONArray -> {
+                                if (slot.length() < 2) continue
+                                start = slot.optLong(0, 0L)
+                                end = slot.optLong(1, 0L)
+                            }
+                            is JSONObject -> {
+                                start = slot.optLong("open", 0L)
+                                end = slot.optLong("close", 0L)
+                            }
+                            else -> continue
+                        }
+                        if (start <= now && now <= end) { inSchedule = true; break }
+                    }
+                }
+                val isOpen = enabled && !suspended && inSchedule
+                val asset = MarketAsset(code, code.replace('-', ' ').replace('_', ' '), activeId, isOpen)
+                if (isOpen) open[activeId] = asset else closed[activeId] = asset
+            }
+        }
+        assetsById = (open + closed)
+        discoveredOpenAssets = open.values.toList()
+        discoveredClosedAssets = closed.values.toList()
+        BullxDiagnostics.log("Catálogo Bullx: ${open.size} ativo(s) aberto(s), ${closed.size} fechado(s)/suspenso(s).")
+        onAssets(discoveredOpenAssets, discoveredClosedAssets)
+        discoveredOpenAssets.forEach(::subscribeAsset)
+        if (open.isEmpty()) BullxDiagnostics.log("Nenhum ativo binário/turbo está aberto neste momento.")
+    }
+
     private fun handleMessage(root: JSONObject) {
         val name = root.optString("name")
         val rawMsg = root.opt("msg")
@@ -208,9 +272,7 @@ class BullxReadOnlyClient(
         val activeId = msg?.optInt("active_id", -1)?.takeIf { it > 0 }
             ?: root.optInt("active_id", -1).takeIf { it > 0 }
             ?: requestAssetId
-        val asset = activeId?.let { id ->
-            assets.entries.firstOrNull { it.value == id }?.key
-        }
+        val asset = activeId?.let { id -> assetsById[id]?.code }
 
         if (msg == null) {
             val rootKeys = root.keys().asSequence().joinToString(",")
@@ -220,6 +282,9 @@ class BullxReadOnlyClient(
         }
 
         when (name) {
+            "initialization-data" -> {
+                parseAssetCatalog(msg)
+            }
             "candles" -> {
                 val payload = msg.opt("candles")
                 val parsed = when (payload) {
@@ -297,6 +362,9 @@ class BullxReadOnlyClient(
         socket?.close(1000, "DEMEX disconnect")
         socket = null
         sessionId = null
+        assetsById = emptyMap()
+        discoveredOpenAssets = emptyList()
+        discoveredClosedAssets = emptyList()
         onStatus(Status.DISCONNECTED)
     }
 }
