@@ -1,7 +1,7 @@
 # 📊 Binary Options Trading Signals App
 
-> **Real-time OTC binary options trading signals on Android**  
-> Powered by technical indicators, candle analysis, and a fully offline market simulator.
+> **M5 technical-signal demo for Android**  
+> Uses technical indicators and an offline simulator. It is not connected to Bullx and does not receive Bullx prices.
 
 Built with **Jetpack Compose**, **Hilt**, **Kotlin Coroutines & Flows**, and a **custom OTC market simulator** for reliable testing and demos.
 
@@ -18,7 +18,7 @@ Built with **Jetpack Compose**, **Hilt**, **Kotlin Coroutines & Flows**, and a *
 ## ✨ Key Features
 
 ### 📈 Signal Engine
-- Real-time monitoring of multiple **OTC currency pairs**
+- Monitoring of multiple example currency pairs in five-minute (M5) intervals
 - Technical indicator analysis:
   - EMA 9 / EMA 20 crossovers
   - RSI (14)
@@ -28,17 +28,24 @@ Built with **Jetpack Compose**, **Hilt**, **Kotlin Coroutines & Flows**, and a *
 
 ### 🎨 UI & UX
 - Clean **Material 3** design
-- Smooth animated signal alerts
+- Signal cards with planned M5 entry time, live countdown, and a ten-second heads-up
 - Bottom-sheet **signal history**
 - Pair selection & live monitoring dashboard
 
 ### 🧪 Simulator Mode (Offline)
 - Fully **offline-capable**
 - No API keys required
-- Realistic OTC-style candle generation
+- Synthetic demonstration candles aligned to five-minute boundaries
 - Ideal for development, testing, and demos
 
 ---
+
+## ⏱️ M5 mode and Bullx connection status
+
+- Simulator candles, monitoring cadence, and optional Alpha Vantage test interval are configured for **5 minutes (M5)**.
+- Signals display the next planned M5 entry time and a live countdown; the final ten seconds are highlighted.
+- The default data source remains a **synthetic simulator**. The app is **not connected to Bullx**, and its signals must not be treated as Bullx market signals.
+- The optional Alpha Vantage feed is ordinary forex test data, not Bullx OTC pricing. No official, documented Bullx market-data API was verified for this project.
 
 ## 🎯 Why This Project Exists
 
