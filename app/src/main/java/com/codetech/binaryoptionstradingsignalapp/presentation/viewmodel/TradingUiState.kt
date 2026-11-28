@@ -1,5 +1,6 @@
 package com.codetech.binaryoptionstradingsignalapp.presentation.viewmodel
 
+import android.content.Context
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.ViewModel
@@ -10,6 +11,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Trading
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.repo.TradingRepository
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import java.time.ZoneId
 import javax.inject.Inject
 
 data class TradingUiState(
