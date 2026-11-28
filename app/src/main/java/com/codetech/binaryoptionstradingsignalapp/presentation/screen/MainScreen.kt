@@ -30,6 +30,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -59,6 +61,8 @@ fun MainScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showHistorySheet by remember { mutableStateOf(false) }
+    var bullxEmail by remember { mutableStateOf("") }
+    var bullxPassword by remember { mutableStateOf("") }
 
     // Keep the main alert highlighted until its scheduled M5 entry time.
     // Afterwards it remains available in the compact recent-signals list.
@@ -100,9 +104,9 @@ fun MainScreen(
                 .padding(padding)
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            // Keep the simulator disclaimer visible without taking over the screen.
             Text(
-                text = "MODO DE TESTE — DADOS SIMULADOS; SEM CONEXÃO COM A BULLEX",
+                text = if (uiState.isBullxConnected) "BULLX CONECTADA — RECEBENDO DADOS DO MERCADO"
+                    else "BULLX DESCONECTADA — CONECTE PARA RECEBER PREÇOS REAIS",
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.errorContainer)
@@ -159,6 +163,43 @@ fun MainScreen(
                     }
                 }
 
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text("CONEXÃO COM A BULLX", fontWeight = FontWeight.Bold)
+                        Text(uiState.bullxStatus, style = MaterialTheme.typography.bodySmall)
+                        if (!uiState.isBullxConnected) {
+                            OutlinedTextField(
+                                value = bullxEmail,
+                                onValueChange = { bullxEmail = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("E-mail da Bullx") },
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = bullxPassword,
+                                onValueChange = { bullxPassword = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Senha da Bullx") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true
+                            )
+                            Button(
+                                onClick = { viewModel.connectBullx(bullxEmail, bullxPassword) },
+                                enabled = bullxEmail.isNotBlank() && bullxPassword.isNotBlank() && uiState.selectedPairs.isNotEmpty(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("CONECTAR E RECEBER PREÇOS") }
+                        } else {
+                            Text("A conexão está ativa para leitura de preços. Nenhuma operação será enviada.")
+                            Button(onClick = { viewModel.disconnectBullx() }, modifier = Modifier.fillMaxWidth()) {
+                                Text("DESCONECTAR")
+                            }
+                        }
+                    }
+                }
+
                 PairSelectionSection(
                     selectedPairs = uiState.selectedPairs,
                     onPairToggle = { viewModel.togglePairSelection(it) },
@@ -193,8 +234,8 @@ fun MainScreen(
                         )
                     }
                     Text(
-                        "● ONLINE",
-                        color = MaterialTheme.colorScheme.primary,
+                        if (uiState.isBullxConnected) "● BULLX ONLINE" else "● OFFLINE",
+                        color = if (uiState.isBullxConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.Bold
                     )
                 }
