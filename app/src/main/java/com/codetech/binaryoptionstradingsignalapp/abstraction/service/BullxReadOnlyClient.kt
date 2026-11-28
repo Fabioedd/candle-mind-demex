@@ -100,6 +100,7 @@ class BullxReadOnlyClient(
         onStatus(Status.CONNECTING)
         val wsRequest = Request.Builder()
             .url("wss://ws.trade.bull-ex.com/echo/websocket")
+            .header("Cookie", "ssid=${sessionId}")
             .build()
 
         suspendCancellableCoroutine<Unit> { continuation ->
