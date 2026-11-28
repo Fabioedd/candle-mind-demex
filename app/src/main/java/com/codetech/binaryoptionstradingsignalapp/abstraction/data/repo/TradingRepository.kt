@@ -31,6 +31,8 @@ class TradingRepository @Inject constructor(
     @Volatile private var openPairs: List<CurrencyPair> = emptyList()
     @Volatile private var closedPairs: List<CurrencyPair> = emptyList()
     @Volatile private var pairByAssetCode: Map<String, CurrencyPair> = emptyMap()
+    private val lastLiveUpdateByPair = mutableMapOf<CurrencyPair, Long>()
+    private val liveFeedMaxAgeMs = 120_000L
 
     fun getOpenPairs(): List<CurrencyPair> = openPairs
     fun getClosedPairs(): List<CurrencyPair> = closedPairs
@@ -54,14 +56,19 @@ class TradingRepository @Inject constructor(
                 if (status == BullxReadOnlyClient.Status.DISCONNECTED ||
                     status == BullxReadOnlyClient.Status.ERROR) bullxConnected = false
             },
-            onCandles = { assetCode, received ->
+            onCandles = { assetCode, received, isLiveUpdate ->
                 val pair = pairByAssetCode[assetCode] ?: return@BullxReadOnlyClient
                 val converted = received.map { item ->
                     Candle(item.open, item.high, item.low, item.close, item.timestampSeconds * 1000L)
                 }.sortedBy { it.timestamp }
-                if (converted.isNotEmpty() && !firstMarketData.isCompleted) {
-                    BullxDiagnostics.log("Primeiros dados reais recebidos: $pair com ${converted.size} candle(s).")
-                    firstMarketData.complete(Unit)
+                if (converted.isNotEmpty() && isLiveUpdate) {
+                    synchronized(lastLiveUpdateByPair) {
+                        lastLiveUpdateByPair[pair] = System.currentTimeMillis()
+                    }
+                    if (!firstMarketData.isCompleted) {
+                        BullxDiagnostics.log("Feed AO VIVO confirmado: $pair com ${converted.size} candle(s) gerados em tempo real.")
+                        firstMarketData.complete(Unit)
+                    }
                 }
                 synchronized(candleHistory) {
                     val history = candleHistory.getOrPut(pair) { mutableListOf() }
@@ -115,7 +122,14 @@ class TradingRepository @Inject constructor(
         openPairs = emptyList()
         closedPairs = emptyList()
         pairByAssetCode = emptyMap()
+        synchronized(lastLiveUpdateByPair) { lastLiveUpdateByPair.clear() }
     }
+
+    private fun hasFreshLiveFeed(pair: CurrencyPair, now: Long = System.currentTimeMillis()): Boolean =
+        synchronized(lastLiveUpdateByPair) {
+            lastLiveUpdateByPair[pair]?.let { now - it in 0..liveFeedMaxAgeMs } == true
+        }
+
     private val minCandlesForSignal = 210
     private val updateIntervalMs = 10_000L
     private val tag = "TradingRepo"
@@ -146,7 +160,9 @@ class TradingRepository @Inject constructor(
                 // Scan once near the end of the M5 candle. Do not publish until
                 // all open assets have been compared for the same scan.
                 if (millisToClose in 1L..60_000L && lastGlobalSignalBucket != currentBucket) {
-                    val candidates = openPairs.mapNotNull { pair ->
+                    val availablePairs = openPairs.filter { pair -> hasFreshLiveFeed(pair, now) }
+                    BullxDiagnostics.log("Varredura M5: ${availablePairs.size}/${openPairs.size} ativos com feed ao vivo recente.")
+                    val candidates = availablePairs.mapNotNull { pair ->
                         val history = getCandles(pair)
                         if (history.size < minCandlesForSignal) null
                         else signalGenerator.generateSignal(pair, history)
