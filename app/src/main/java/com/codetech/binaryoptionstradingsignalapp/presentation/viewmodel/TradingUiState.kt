@@ -74,52 +74,60 @@ class TradingViewModel @Inject constructor(
         val job = viewModelScope.launch {
             try {
                 val entryMillis = signal.entryTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                val expiryMillis = entryMillis + signal.expiryMinutes * 60_000L
+                val periodMillis = signal.expiryMinutes * 60_000L
+                val expiryMillis = entryMillis + periodMillis
 
-                // Wait for the full M5 candle that begins at the scheduled entry.
-                // Its open is the entry quote and its close is the quote at expiry.
+                // Wait for the full digital expiry window to close.
                 while (System.currentTimeMillis() < expiryMillis) {
                     delay((expiryMillis - System.currentTimeMillis()).coerceAtLeast(1L).coerceAtMost(2_000L))
                 }
 
-                var settledCandle = repository.getCandles(signal.pair)
-                    .lastOrNull { it.timestamp == entryMillis }
-                val resultDeadline = expiryMillis + 60_000L
-                while (settledCandle == null && System.currentTimeMillis() <= resultDeadline) {
+                // Accept either one M5 candle or the smaller candles that compose
+                // the same M5 interval. This avoids losing results on timestamp
+                // precision differences between Bullx candle feeds.
+                fun expiryCandles() = repository.getCandles(signal.pair)
+                    .filter { it.timestamp >= entryMillis && it.timestamp < expiryMillis }
+                    .sortedBy { it.timestamp }
+
+                var candles = expiryCandles()
+                val resultDeadline = expiryMillis + 90_000L
+                while (candles.isEmpty() && System.currentTimeMillis() <= resultDeadline) {
                     delay(2_000L)
-                    settledCandle = repository.getCandles(signal.pair)
-                        .lastOrNull { it.timestamp == entryMillis }
+                    candles = expiryCandles()
                 }
 
-                // Never classify from a stale "latest price": without the exact
-                // expiry candle there is no trustworthy WIN/LOSS result.
-                val resultCandle = settledCandle ?: return@launch
-                val entryPrice = resultCandle.open
-                val closingPrice = resultCandle.close
-                val result = when {
-                    kotlin.math.abs(closingPrice - entryPrice) < 1e-10 -> "draw"
-                    signal.type == SignalType.BUY && closingPrice > entryPrice -> "win"
-                    signal.type == SignalType.SELL && closingPrice < entryPrice -> "win"
-                    else -> "loss"
+                if (candles.isEmpty()) {
+                    BullxDiagnostics.log(
+                        "RESULTADO NÃO APURADO: não chegaram candles do período de entrada/expiração para ${signal.pair.displayName}, entrada=${signal.entryTime}."
+                    )
+                    _uiState.update {
+                        it.copy(error = "Não foi possível confirmar o resultado de ${signal.pair.displayName}: a Bullx não enviou os candles do vencimento.")
+                    }
+                    return@launch
                 }
 
-                when (result) {
-                    "win" -> {
-                        val total = statsPrefs.getInt("wins", 0) + 1
-                        statsPrefs.edit().putInt("wins", total).apply()
-                        _uiState.update { it.copy(wins = total) }
-                    }
-                    "loss" -> {
-                        val total = statsPrefs.getInt("losses", 0) + 1
-                        statsPrefs.edit().putInt("losses", total).apply()
-                        _uiState.update { it.copy(losses = total) }
-                    }
-                    else -> {
-                        val total = statsPrefs.getInt("draws", 0) + 1
-                        statsPrefs.edit().putInt("draws", total).apply()
-                        _uiState.update { it.copy(draws = total) }
-                    }
+                val entryPrice = candles.first().open
+                val expiryPrice = candles.last().close
+                // Digital outcome: only a profitable direction is WIN; an unchanged
+                // expiry quote is not a winning trade and is counted as LOSS.
+                val isWin = when (signal.type) {
+                    SignalType.BUY -> expiryPrice > entryPrice
+                    SignalType.SELL -> expiryPrice < entryPrice
+                    SignalType.NONE -> false
                 }
+
+                if (isWin) {
+                    val total = statsPrefs.getInt("wins", 0) + 1
+                    statsPrefs.edit().putInt("wins", total).apply()
+                    _uiState.update { it.copy(wins = total) }
+                } else {
+                    val total = statsPrefs.getInt("losses", 0) + 1
+                    statsPrefs.edit().putInt("losses", total).apply()
+                    _uiState.update { it.copy(losses = total) }
+                }
+                BullxDiagnostics.log(
+                    "RESULTADO DIGITAL M5: ${signal.pair.displayName} ${signal.type}; entrada=$entryPrice; vencimento=$expiryPrice; resultado=${if (isWin) "WIN" else "LOSS"}."
+                )
             } finally {
                 _uiState.update { it.copy(pendingResults = (it.pendingResults - 1).coerceAtLeast(0)) }
                 resultJobs.remove(key)
