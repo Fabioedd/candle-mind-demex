@@ -2,7 +2,7 @@ package com.codetech.binaryoptionstradingsignalapp.abstraction.data.model
 
 import kotlin.math.abs
 
-// Candle data for M1 timeframe
+// Candle data for M5 timeframe
 data class Candle(
     val open: Double,
     val high: Double,
