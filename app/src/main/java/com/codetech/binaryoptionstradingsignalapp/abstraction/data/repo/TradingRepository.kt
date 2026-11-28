@@ -10,6 +10,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.SignalGener
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AlphaVantageService
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxReadOnlyClient
 import com.codetech.binaryoptionstradingsignalapp.abstraction.simulator.MarketDataSimulator
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +27,60 @@ class TradingRepository @Inject constructor(
     private val candleHistory = mutableMapOf<CurrencyPair, MutableList<Candle>>()
     private val lastSignalBucket = mutableMapOf<CurrencyPair, Long>()
     private val maxHistorySize = 300
+    @Volatile private var bullxClient: BullxReadOnlyClient? = null
+    @Volatile private var bullxConnected = false
+    @Volatile private var bullxStatus: BullxReadOnlyClient.Status = BullxReadOnlyClient.Status.DISCONNECTED
+
+    fun getBullxStatus(): BullxReadOnlyClient.Status = bullxStatus
+
+    @Synchronized
+    suspend fun connectBullx(email: String, password: String, pairs: Set<CurrencyPair>) {
+        require(pairs.isNotEmpty()) { "Selecione ao menos um ativo OTC." }
+        disconnectBullx()
+        val client = BullxReadOnlyClient(
+            onStatus = { status ->
+                bullxStatus = status
+                if (status == BullxReadOnlyClient.Status.DISCONNECTED ||
+                    status == BullxReadOnlyClient.Status.ERROR) bullxConnected = false
+            },
+            onCandles = { assetCode, received ->
+                val pair = runCatching { CurrencyPair.valueOf(assetCode) }.getOrNull() ?: return@BullxReadOnlyClient
+                val converted = received.map { item ->
+                    Candle(item.open, item.high, item.low, item.close, item.timestampSeconds * 1000L)
+                }.sortedBy { it.timestamp }
+                synchronized(candleHistory) {
+                    val history = candleHistory.getOrPut(pair) { mutableListOf() }
+                    converted.forEach { candle ->
+                        val index = history.indexOfFirst { it.timestamp == candle.timestamp }
+                        if (index >= 0) history[index] = candle
+                        else if (history.lastOrNull()?.timestamp?.let { candle.timestamp > it } != false) history.add(candle)
+                    }
+                    while (history.size > maxHistorySize) history.removeAt(0)
+                }
+            }
+        )
+        bullxClient = client
+        try {
+            client.connect(email, password, pairs.map { it.name }.toSet())
+            bullxConnected = true
+        } catch (e: Exception) {
+            bullxStatus = BullxReadOnlyClient.Status.ERROR
+            bullxConnected = false
+            client.close()
+            bullxClient = null
+            throw e
+        }
+    }
+
+    @Synchronized
+    fun disconnectBullx() {
+        bullxConnected = false
+        bullxClient?.close()
+        bullxClient = null
+        bullxStatus = BullxReadOnlyClient.Status.DISCONNECTED
+        candleHistory.clear()
+        lastSignalBucket.clear()
+    }
     private val minCandlesForSignal = 210
     private val updateIntervalMs = 10_000L
     // The current project remains in simulator mode until a documented live broker feed is integrated.
@@ -39,18 +94,9 @@ class TradingRepository @Inject constructor(
 
     @RequiresApi(Build.VERSION_CODES.O)
     suspend fun initializePair(pair: CurrencyPair) {
-        if (candleHistory.containsKey(pair)) return
-        if (useSimulator) {
-            candleHistory[pair] = simulator.generateHistoricalCandles(pair, 250).toMutableList()
-            Log.i(tag, "SIMULATOR: initialized ${pair.name} with 250 M5 candles")
-        } else {
-            try {
-                val candles = apiService.fetchTimeSeries(pair = pair, interval = "5min")
-                candleHistory[pair] = candles.sortedBy { it.timestamp }.takeLast(maxHistorySize).toMutableList()
-            } catch (e: Exception) {
-                Log.e(tag, "API initialization failed for ${pair.name}", e)
-                candleHistory[pair] = mutableListOf()
-            }
+        if (!bullxConnected) throw IllegalStateException("Conecte-se à Bullx antes de iniciar os sinais.")
+        synchronized(candleHistory) {
+            candleHistory.getOrPut(pair) { mutableListOf() }
         }
     }
 
@@ -61,25 +107,9 @@ class TradingRepository @Inject constructor(
         initializePair(pair)
         while (true) {
             try {
-                val history = candleHistory[pair] ?: mutableListOf()
-                val updates = if (useSimulator) {
-                    if (history.isEmpty()) emptyList()
-                    else listOf(simulator.generateNextCandle(pair, history.last()))
-                } else {
-                    apiService.fetchTimeSeries(pair, "5min")
-                }
-
-                if (updates.isNotEmpty()) {
-                    for (candle in updates.sortedBy { it.timestamp }) {
-                        val last = history.lastOrNull()
-                        when {
-                            last == null || candle.timestamp > last.timestamp -> history.add(candle)
-                            candle.timestamp == last.timestamp -> history[history.lastIndex] = candle
-                        }
-                    }
-                    while (history.size > maxHistorySize) history.removeAt(0)
-                    candleHistory[pair] = history
-
+                if (!bullxConnected) throw IllegalStateException("Conexão Bullx perdida.")
+                val history = synchronized(candleHistory) { candleHistory[pair]?.toList().orEmpty() }
+                if (history.isNotEmpty()) {
                     val now = System.currentTimeMillis()
                     val currentBucket = (now / 300_000L) * 300_000L
                     val millisToClose = currentBucket + 300_000L - now
@@ -102,6 +132,7 @@ class TradingRepository @Inject constructor(
                 }
             } catch (e: Exception) {
                 Log.e(tag, "Monitoring error for ${pair.name}", e)
+                if (!bullxConnected) throw e
             }
             delay(updateIntervalMs)
         }
@@ -115,7 +146,7 @@ class TradingRepository @Inject constructor(
     }
 
     fun clearHistory() {
-        candleHistory.clear()
+        synchronized(candleHistory) { candleHistory.clear() }
         lastSignalBucket.clear()
         Log.i(tag, "History cleared")
     }
