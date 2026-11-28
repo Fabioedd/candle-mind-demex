@@ -250,7 +250,7 @@ fun MainScreen(
                 }
 
                 val previousSignals = uiState.signalHistory
-                    .filter { it.type != SignalType.NONE && it.isValid() && it != uiState.currentSignal }
+                    .filter { it.type != SignalType.NONE && it != uiState.currentSignal }
                     .take(4)
                 if (previousSignals.isNotEmpty()) {
                     Text(
