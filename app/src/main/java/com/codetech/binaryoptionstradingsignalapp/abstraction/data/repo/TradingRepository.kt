@@ -94,13 +94,11 @@ class TradingRepository @Inject constructor(
         bullxClient = client
         try {
             client.connect(email, password)
-            BullxDiagnostics.log("Login/WebSocket iniciado; aguardando catálogo de ativos por até 25 segundos.")
-            withTimeout(25_000L) { assetsDiscovered.await() }
-            if (openPairs.isEmpty()) throw IllegalStateException("A Bullx não informou ativos abertos para análise neste momento.")
-            BullxDiagnostics.log("Aguardando candles reais dos ativos abertos por até 25 segundos.")
-            withTimeout(25_000L) { firstMarketData.await() }
+            // Login + WebSocket são suficientes para abrir a tela de análise.
+            // Catálogo e candles chegam de forma assíncrona; a varredura M5
+            // passa a considerar somente ativos que forem descobertos e tiverem feed vivo.
             bullxConnected = true
-            BullxDiagnostics.log("SUCESSO: feed de candles confirmado; conexão habilitada.")
+            BullxDiagnostics.log("Conexão Bullx estabelecida; aguardando catálogo/candles em segundo plano. A análise M5 continuará ativa e ignorará ativos indisponíveis.")
         } catch (e: Exception) {
             BullxDiagnostics.log("FALHA no repositório: ${e.javaClass.simpleName}: ${e.message ?: "sem detalhes"}.")
             bullxStatus = BullxReadOnlyClient.Status.ERROR
