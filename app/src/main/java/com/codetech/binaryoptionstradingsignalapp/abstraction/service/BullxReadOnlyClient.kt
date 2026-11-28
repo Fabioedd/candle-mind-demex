@@ -159,7 +159,8 @@ class BullxReadOnlyClient(
                             .toString())
                     }
                     BullxDiagnostics.log("WebSocket aberto; aguardando a primeira resposta de candles (isso ainda não confirma feed ativo).")
-                    onStatus(Status.CONNECTED)
+                    // The socket handshake is not a live market-data connection.
+                    // Keep CONNECTING until the repository receives valid candles.
                     if (continuation.isActive) continuation.resume(Unit)
                 }
 
@@ -194,7 +195,20 @@ class BullxReadOnlyClient(
 
     private fun handleMessage(root: JSONObject) {
         val name = root.optString("name")
-        val msg = root.optJSONObject("msg") ?: return
+        val rawMsg = root.opt("msg")
+        val msg = when (rawMsg) {
+            is JSONObject -> rawMsg
+            is String -> runCatching { JSONObject(rawMsg) }.getOrNull()
+            else -> null
+        }
+        if (msg == null) {
+            val rootKeys = root.keys().asSequence().joinToString(",")
+            val msgType = rawMsg?.javaClass?.simpleName ?: "ausente"
+            val msgPreview = rawMsg?.toString()?.take(240) ?: "ausente"
+            BullxDiagnostics.log("Diagnóstico da resposta '$name': campos raiz=$rootKeys; tipo de msg=$msgType; início de msg=$msgPreview.")
+            return
+        }
+        BullxDiagnostics.log("Resposta '$name' estruturada: campos de msg=${msg.keys().asSequence().joinToString(",")}.")
         when (name) {
             "candles" -> {
                 val activeId = msg.optInt("active_id", -1)
