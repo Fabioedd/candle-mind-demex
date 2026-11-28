@@ -22,6 +22,8 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,6 +106,31 @@ fun MainScreen(
                 fontWeight = FontWeight.Bold
             )
 
+            // Minimum confidence selector
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("CONFIANÇA MÍNIMA", fontWeight = FontWeight.Bold)
+                Text(
+                    text = uiState.minimumConfidence?.let { "Filtro ativo: somente sinais com $it% ou mais" } ?: "Filtro fechado: aceita qualquer pontuação técnica",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Fechado", "60%", "70%", "80%").forEach { option ->
+                        val value = when (option) { "Fechado" -> null; "60%" -> 60; "70%" -> 70; else -> 80 }
+                        val selected = uiState.minimumConfidence == value
+                        Button(
+                            onClick = { viewModel.setMinimumConfidence(value) },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        ) { Text(option, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                    }
+                }
+            }
+
             // Current Signal Alert
             AnimatedVisibility(
                 visible = uiState.currentSignal != null,
@@ -120,7 +147,7 @@ fun MainScreen(
             
             if (uiState.isMonitoring && uiState.currentSignal == null) {
                 Text(
-                    text = "ANALISANDO A PRÓXIMA ENTRADA — pontuação técnica mínima: 70/100",
+                    text = "ANALISANDO A PRÓXIMA ENTRADA — confiança mínima: ${uiState.minimumConfidence?.let { "$it/100" } ?: "desativada"}",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
