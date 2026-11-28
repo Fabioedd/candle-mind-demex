@@ -2,11 +2,12 @@ package com.codetech.binaryoptionstradingsignalapp.abstraction.simulator
 
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
 class MarketDataSimulator {
-
     private val basePrice = mapOf(
         CurrencyPair.EURUSD_OTC to 1.0850,
         CurrencyPair.GBPUSD_OTC to 1.2650,
@@ -17,88 +18,53 @@ class MarketDataSimulator {
         CurrencyPair.NZDUSD_OTC to 0.6150,
         CurrencyPair.EURJPY_OTC to 161.50
     )
-
-    private val volatility = 0.0005 // 0.05% per candle
+    private val volatility = 0.00012
     private var candleCounter = 0
 
-    // Generate realistic historical candles (M5 bars)
     fun generateHistoricalCandles(pair: CurrencyPair, count: Int): List<Candle> {
         val candles = mutableListOf<Candle>()
-        var currentPrice = basePrice[pair] ?: 1.0
-        val currentTime = System.currentTimeMillis()
-
+        var price = basePrice[pair] ?: 1.0
+        val currentBucket = (System.currentTimeMillis() / 300_000L) * 300_000L
         for (i in 0 until count) {
-            val timestamp = (currentTime / 300_000L) * 300_000L - ((count - i) * 300_000L) // aligned M5 bars
-
-            // Add trend component (sine wave)
-            val trend = sin(i * 0.1) * volatility * 2
-
-            // Add random walk
-            val change = (Random.Default.nextDouble(-1.0, 1.0) * volatility) + trend
-            currentPrice *= (1 + change)
-
-            val open = currentPrice
-            val close = currentPrice * (1 + Random.Default.nextDouble(-volatility, volatility))
-
-            // Generate high and low based on candle direction
-            val high: Double
-            val low: Double
-
-            if (close > open) {
-                // Bullish candle
-                high = close + (close - open) * Random.Default.nextDouble(0.1, 0.3)
-                low = open - (close - open) * Random.Default.nextDouble(0.05, 0.15)
-            } else {
-                // Bearish candle
-                high = open + (open - close) * Random.Default.nextDouble(0.1, 0.3)
-                low = close - (open - close) * Random.Default.nextDouble(0.05, 0.15)
-            }
-
-            candles.add(
-                Candle(
-                    open = open,
-                    high = high,
-                    low = low,
-                    close = close,
-                    timestamp = timestamp,
-                    volume = Random.Default.nextDouble(100.0, 1000.0)
-                )
+            val timestamp = currentBucket - ((count - i) * 300_000L)
+            val trend = sin(i * 0.07) * volatility * 0.35
+            val open = price
+            val close = open * (1.0 + Random.nextDouble(-volatility, volatility) + trend)
+            val spread = max(abs(close - open) * Random.nextDouble(0.15, 0.55), open * volatility * 0.08)
+            candles += Candle(
+                open = open,
+                high = max(open, close) + spread * 0.35,
+                low = min(open, close) - spread * 0.35,
+                close = close,
+                timestamp = timestamp,
+                volume = Random.nextDouble(100.0, 1000.0)
             )
-
-            currentPrice = close
+            price = close
         }
-
         return candles
     }
 
-    // Generate next candle (for live updates)
+    // Updates the active M5 candle until the next five-minute bucket begins.
     fun generateNextCandle(pair: CurrencyPair, previousCandle: Candle): Candle {
         candleCounter++
-
-        val trend = sin(candleCounter * 0.1) * volatility * 2
-        val change = (Random.Default.nextDouble(-1.0, 1.0) * volatility) + trend
-
-        val open = previousCandle.close
-        val close = open * (1 + change)
-
-        val high: Double
-        val low: Double
-
-        if (close > open) {
-            high = close + (close - open) * Random.Default.nextDouble(0.1, 0.3)
-            low = open - (close - open) * Random.Default.nextDouble(0.05, 0.15)
-        } else {
-            high = open + (open - close) * Random.Default.nextDouble(0.1, 0.3)
-            low = close - (open - close) * Random.Default.nextDouble(0.05, 0.15)
-        }
-
+        val nowBucket = (System.currentTimeMillis() / 300_000L) * 300_000L
+        val sameBucket = previousCandle.timestamp == nowBucket
+        val open = if (sameBucket) previousCandle.open else previousCandle.close
+        val previousClose = previousCandle.close
+        val trend = sin(candleCounter * 0.11) * volatility * 0.18
+        val close = previousClose * (1.0 + Random.nextDouble(-volatility, volatility) + trend)
+        val excursion = max(abs(close - open) * Random.nextDouble(0.15, 0.6), open * volatility * 0.04)
+        val high = if (sameBucket) max(previousCandle.high, max(open, close) + excursion * 0.25)
+            else max(open, close) + excursion * 0.25
+        val low = if (sameBucket) min(previousCandle.low, min(open, close) - excursion * 0.25)
+            else min(open, close) - excursion * 0.25
         return Candle(
             open = open,
             high = high,
             low = low,
             close = close,
-            timestamp = (System.currentTimeMillis() / 300_000L) * 300_000L,
-            volume = Random.Default.nextDouble(100.0, 1000.0)
+            timestamp = nowBucket,
+            volume = previousCandle.volume + Random.nextDouble(1.0, 20.0)
         )
     }
 }
