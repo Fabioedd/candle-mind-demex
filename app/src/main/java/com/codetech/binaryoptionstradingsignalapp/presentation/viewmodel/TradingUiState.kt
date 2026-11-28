@@ -50,7 +50,7 @@ class TradingViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(TradingUiState())
     val uiState: StateFlow<TradingUiState> = _uiState.asStateFlow()
     
-    private val monitoringJobs = mutableMapOf<CurrencyPair, Job>()
+    private var monitoringJob: Job? = null
     private val maxSignalHistory = 20
     private val statsPrefs = appContext.getSharedPreferences("simulated_signal_stats", Context.MODE_PRIVATE)
     private val trackedSignals = mutableSetOf<String>()
@@ -69,29 +69,56 @@ class TradingViewModel @Inject constructor(
         val key = "${signal.pair.name}-${signal.type}-${signal.entryTime}"
         if (!trackedSignals.add(key)) return
         _uiState.update { it.copy(pendingResults = it.pendingResults + 1) }
+
         val job = viewModelScope.launch {
             try {
                 val entryMillis = signal.entryTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                 val expiryMillis = entryMillis + signal.expiryMinutes * 60_000L
-                val wait = expiryMillis - System.currentTimeMillis()
-                if (wait > 0) delay(wait)
-                val closingPrice = repository.getCandles(signal.pair).lastOrNull()?.close ?: return@launch
+
+                // Wait for the full M5 candle that begins at the scheduled entry.
+                // Its open is the entry quote and its close is the quote at expiry.
+                while (System.currentTimeMillis() < expiryMillis) {
+                    delay((expiryMillis - System.currentTimeMillis()).coerceAtLeast(1L).coerceAtMost(2_000L))
+                }
+
+                var settledCandle = repository.getCandles(signal.pair)
+                    .lastOrNull { it.timestamp == entryMillis }
+                val resultDeadline = expiryMillis + 60_000L
+                while (settledCandle == null && System.currentTimeMillis() <= resultDeadline) {
+                    delay(2_000L)
+                    settledCandle = repository.getCandles(signal.pair)
+                        .lastOrNull { it.timestamp == entryMillis }
+                }
+
+                // Never classify from a stale "latest price": without the exact
+                // expiry candle there is no trustworthy WIN/LOSS result.
+                val resultCandle = settledCandle ?: return@launch
+                val entryPrice = resultCandle.open
+                val closingPrice = resultCandle.close
                 val result = when {
-                    closingPrice == signal.price -> "draw"
-                    signal.type == SignalType.BUY && closingPrice > signal.price -> "win"
-                    signal.type == SignalType.SELL && closingPrice < signal.price -> "win"
+                    kotlin.math.abs(closingPrice - entryPrice) < 1e-10 -> "draw"
+                    signal.type == SignalType.BUY && closingPrice > entryPrice -> "win"
+                    signal.type == SignalType.SELL && closingPrice < entryPrice -> "win"
                     else -> "loss"
                 }
+
                 when (result) {
-                    "win" -> statsPrefs.edit().putInt("wins", _uiState.value.wins + 1).apply()
-                    "loss" -> statsPrefs.edit().putInt("losses", _uiState.value.losses + 1).apply()
-                    else -> statsPrefs.edit().putInt("draws", _uiState.value.draws + 1).apply()
+                    "win" -> {
+                        val total = statsPrefs.getInt("wins", 0) + 1
+                        statsPrefs.edit().putInt("wins", total).apply()
+                        _uiState.update { it.copy(wins = total) }
+                    }
+                    "loss" -> {
+                        val total = statsPrefs.getInt("losses", 0) + 1
+                        statsPrefs.edit().putInt("losses", total).apply()
+                        _uiState.update { it.copy(losses = total) }
+                    }
+                    else -> {
+                        val total = statsPrefs.getInt("draws", 0) + 1
+                        statsPrefs.edit().putInt("draws", total).apply()
+                        _uiState.update { it.copy(draws = total) }
+                    }
                 }
-                _uiState.update { state -> when (result) {
-                    "win" -> state.copy(wins = state.wins + 1)
-                    "loss" -> state.copy(losses = state.losses + 1)
-                    else -> state.copy(draws = state.draws + 1)
-                } }
             } finally {
                 _uiState.update { it.copy(pendingResults = (it.pendingResults - 1).coerceAtLeast(0)) }
                 resultJobs.remove(key)
@@ -99,7 +126,7 @@ class TradingViewModel @Inject constructor(
         }
         resultJobs[key] = job
     }
-    
+
     fun connectBullx(email: String, password: String) {
         viewModelScope.launch {
             _uiState.update { it.copy(bullxStatus = "Conectando e buscando ativos na Bullx...", error = null) }
@@ -148,41 +175,29 @@ class TradingViewModel @Inject constructor(
         _uiState.update { it.copy(isMonitoring = true, error = null) }
         
         pairs.forEach { pair ->
-            startMonitoringPair(pair)
+            repository.initializePair(pair)
+            updatePairStatus(pair, true)
+        }
+        monitoringJob?.cancel()
+        monitoringJob = viewModelScope.launch {
+            repository.monitorOpenPairs()
+                .catch { e ->
+                    _uiState.update { it.copy(error = "Erro na análise dos ativos: ${e.message}") }
+                }
+                .collect { signal -> handleNewSignal(signal) }
         }
     }
     
     // Stop monitoring all pairs
     fun stopMonitoring() {
-        monitoringJobs.values.forEach { it.cancel() }
-        monitoringJobs.clear()
-        _uiState.update { it.copy(isMonitoring = false) }
-    }
-    
-    @RequiresApi(Build.VERSION_CODES.O)
-    private suspend fun startMonitoringPair(pair: CurrencyPair) {
-        if (monitoringJobs.containsKey(pair)) return
-        
-        repository.initializePair(pair)
-        
-        val job = viewModelScope.launch {
-            repository.monitorPair(pair)
-                .catch { e ->
-                    _uiState.update { it.copy(error = "Error monitoring $pair: ${e.message}") }
-                }
-                .collect { signal ->
-                    handleNewSignal(signal)
-                }
+        monitoringJob?.cancel()
+        monitoringJob = null
+        _uiState.update { state ->
+            state.copy(
+                isMonitoring = false,
+                pairStatuses = state.pairStatuses.mapValues { (_, status) -> status.copy(isMonitoring = false) }
+            )
         }
-        
-        monitoringJobs[pair] = job
-        updatePairStatus(pair, true)
-    }
-    
-    private fun stopMonitoringPair(pair: CurrencyPair) {
-        monitoringJobs[pair]?.cancel()
-        monitoringJobs.remove(pair)
-        updatePairStatus(pair, false)
     }
     
     private fun updatePairStatus(pair: CurrencyPair, isMonitoring: Boolean) {
