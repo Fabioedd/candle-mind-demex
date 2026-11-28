@@ -35,7 +35,6 @@ class TradingRepository @Inject constructor(
 
     fun getBullxStatus(): BullxReadOnlyClient.Status = bullxStatus
 
-    @Synchronized
     suspend fun connectBullx(email: String, password: String, pairs: Set<CurrencyPair>) {
         require(pairs.isNotEmpty()) { "Selecione ao menos um ativo OTC." }
         disconnectBullx()
@@ -88,8 +87,6 @@ class TradingRepository @Inject constructor(
     }
     private val minCandlesForSignal = 210
     private val updateIntervalMs = 10_000L
-    // The current project remains in simulator mode until a documented live broker feed is integrated.
-    private var useSimulator: Boolean = true
     @Volatile private var minimumConfidence: Int? = 70
 
     fun setMinimumConfidence(value: Int?) {
@@ -105,7 +102,7 @@ class TradingRepository @Inject constructor(
         }
     }
 
-    fun getCandles(pair: CurrencyPair): List<Candle> = candleHistory[pair]?.toList() ?: emptyList()
+    fun getCandles(pair: CurrencyPair): List<Candle> = synchronized(candleHistory) { candleHistory[pair]?.toList() ?: emptyList() }
 
     @RequiresApi(Build.VERSION_CODES.O)
     fun monitorPair(pair: CurrencyPair): Flow<TradingSignal> = flow {
