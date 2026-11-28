@@ -201,55 +201,66 @@ class BullxReadOnlyClient(
             is String -> runCatching { JSONObject(rawMsg) }.getOrNull()
             else -> null
         }
+
+        val requestId = root.optString("request_id")
+        val requestAssetId = Regex("demex-history-(\\d+)").find(requestId)
+            ?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val activeId = msg?.optInt("active_id", -1)?.takeIf { it > 0 }
+            ?: root.optInt("active_id", -1).takeIf { it > 0 }
+            ?: requestAssetId
+        val asset = activeId?.let { id ->
+            assets.entries.firstOrNull { it.value == id }?.key
+        }
+
         if (msg == null) {
             val rootKeys = root.keys().asSequence().joinToString(",")
             val msgType = rawMsg?.javaClass?.simpleName ?: "ausente"
-            val msgPreview = rawMsg?.toString()?.take(240) ?: "ausente"
-            BullxDiagnostics.log("Diagnóstico da resposta '$name': campos raiz=$rootKeys; tipo de msg=$msgType; início de msg=$msgPreview.")
+            BullxDiagnostics.log("Diagnóstico da resposta '$name': campos raiz=$rootKeys; tipo de msg=$msgType; início de msg=${rawMsg?.toString()?.take(240) ?: "ausente"}.")
             return
         }
-        BullxDiagnostics.log("Resposta '$name' estruturada: campos de msg=${msg.keys().asSequence().joinToString(",")}.")
+
         when (name) {
             "candles" -> {
-                val activeId = msg.optInt("active_id", -1)
-                val asset = assets.entries.firstOrNull { it.value == activeId }?.key ?: return
-                val list = msg.optJSONArray("candles") ?: return
-                val parsed = parseCandles(list)
-                BullxDiagnostics.log("Histórico recebido para $asset: ${list.length()} itens no pacote; ${parsed.size} candles válidos.")
-                onCandles(asset, parsed)
+                val payload = msg.opt("candles")
+                val parsed = when (payload) {
+                    is JSONArray -> parseCandles(payload)
+                    is JSONObject -> parseCandleMap(payload)
+                    else -> emptyList()
+                }
+                BullxDiagnostics.log("Histórico Bullx recebido: ativo=${asset ?: "não identificado"}; request_id=${requestId.ifBlank { "ausente" }}; tipo=${payload?.javaClass?.simpleName ?: "ausente"}; candles válidos=${parsed.size}.")
+                if (asset != null && parsed.isNotEmpty()) onCandles(asset, parsed)
+                else if (asset == null) BullxDiagnostics.log("Histórico recebido sem identificação do ativo; não será associado a um par incorreto.")
             }
             "candle-generated" -> {
-                val activeId = msg.optInt("active_id", -1)
-                val asset = assets.entries.firstOrNull { it.value == activeId }?.key ?: return
+                if (asset == null) return
                 val candle = parseCandle(msg) ?: return
                 BullxDiagnostics.log("Atualização de candle recebida para $asset.")
                 onCandles(asset, listOf(candle))
             }
             "candles-generated" -> {
-                val activeId = msg.optInt("active_id", -1)
-                val asset = assets.entries.firstOrNull { it.value == activeId }?.key ?: return
-                val candles = msg.optJSONObject("candles") ?: return
-                val result = mutableListOf<BrokerCandle>()
-                val keys = candles.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    val value = candles.optJSONObject(key) ?: continue
-                    // Bullx may use the candle timestamp as the map key instead of an OHLC field.
-                    parseCandle(value, key.toLongOrNull())?.let(result::add)
+                if (asset == null) return
+                val payload = msg.opt("candles")
+                val parsed = when (payload) {
+                    is JSONObject -> parseCandleMap(payload)
+                    is JSONArray -> parseCandles(payload)
+                    else -> emptyList()
                 }
-                if (result.isEmpty()) {
-                    val sampleKey = candles.keys().asSequence().firstOrNull()
-                    val sample = sampleKey?.let { candles.optJSONObject(it) }
-                    val sampleFields = sample?.keys()?.asSequence()?.joinToString(",") ?: "valor não é objeto"
-                    val sampleValues = sample?.let {
-                        "from=${it.opt("from")}; to=${it.opt("to")}; open=${it.opt("open")}; min=${it.opt("min")}; max=${it.opt("max")}; phase=${it.opt("phase")}"
-                    } ?: "sem amostra"
-                    BullxDiagnostics.log("Diagnóstico de candles para $asset: primeira chave=$sampleKey; campos=$sampleFields; valores=$sampleValues.")
-                }
-                BullxDiagnostics.log("Candles gerados recebidos para $asset: ${result.size} válidos.")
-                if (result.isNotEmpty()) onCandles(asset, result)
+                BullxDiagnostics.log("Candles gerados recebidos para $asset: ${parsed.size} válidos.")
+                if (parsed.isNotEmpty()) onCandles(asset, parsed)
             }
+            else -> BullxDiagnostics.log("Mensagem '$name' recebida; campos de msg=${msg.keys().asSequence().joinToString(",")}.")
         }
+    }
+
+    private fun parseCandleMap(candles: JSONObject): List<BrokerCandle> {
+        val result = mutableListOf<BrokerCandle>()
+        val keys = candles.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val item = candles.optJSONObject(key) ?: continue
+            parseCandle(item, key.toLongOrNull())?.let(result::add)
+        }
+        return result.sortedBy { it.timestampSeconds }
     }
 
     private fun parseCandles(array: JSONArray): List<BrokerCandle> =
