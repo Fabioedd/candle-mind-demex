@@ -198,6 +198,12 @@ fun MainScreen(
                     }
                 }
 
+                ControlButtons(
+                    isMonitoring = false,
+                    onStartMonitoring = { viewModel.startMonitoring() },
+                    onStopMonitoring = { viewModel.stopMonitoring() },
+                    selectedPairsCount = uiState.openPairs.size
+                )
             } else {
                 // Clean monitoring screen: scoreboard, one highlighted signal and compact history.
                 Row(
