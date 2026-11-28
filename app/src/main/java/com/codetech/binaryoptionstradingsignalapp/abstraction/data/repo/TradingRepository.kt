@@ -181,7 +181,7 @@ class TradingRepository @Inject constructor(
 
     fun clearHistory() {
         synchronized(candleHistory) { candleHistory.clear() }
-        lastSignalBucket.clear()
+        lastGlobalSignalBucket = null
         Log.i(tag, "History cleared")
     }
 }
