@@ -248,10 +248,11 @@ class BullxReadOnlyClient(
                 if (isOpen) open[activeId] = asset else closed[activeId] = asset
             }
         }
-        assetsById = (open + closed)
+        val onlyClosed = closed.filterKeys { it !in open }
+        assetsById = closed + open
         discoveredOpenAssets = open.values.toList()
-        discoveredClosedAssets = closed.values.toList()
-        BullxDiagnostics.log("Catálogo Bullx: ${open.size} ativo(s) aberto(s), ${closed.size} fechado(s)/suspenso(s).")
+        discoveredClosedAssets = onlyClosed.values.toList()
+        BullxDiagnostics.log("Catálogo Bullx: ${discoveredOpenAssets.size} ativo(s) aberto(s), ${discoveredClosedAssets.size} fechado(s)/suspenso(s).")
         onAssets(discoveredOpenAssets, discoveredClosedAssets)
         discoveredOpenAssets.forEach(::subscribeAsset)
         if (open.isEmpty()) BullxDiagnostics.log("Nenhum ativo binário/turbo está aberto neste momento.")
