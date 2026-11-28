@@ -335,7 +335,6 @@ fun MainScreen(
                 ScoreboardCard(
                     wins = uiState.wins,
                     losses = uiState.losses,
-                    draws = uiState.draws,
                     pendingResults = uiState.pendingResults
                 )
                 uiState.error?.let { error ->
