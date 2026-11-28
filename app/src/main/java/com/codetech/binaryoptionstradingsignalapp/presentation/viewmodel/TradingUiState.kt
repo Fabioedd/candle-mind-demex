@@ -140,7 +140,7 @@ class TradingViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
-                    bullxStatus = "Conectando e buscando ativos na Bullx...",
+                    bullxStatus = "Conectando à Bullx...",
                     error = null,
                     isBullxConnected = false,
                     isMonitoring = false
@@ -153,7 +153,7 @@ class TradingViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isBullxConnected = true,
-                        bullxStatus = "Bullx conectada • ativos atualizados",
+                        bullxStatus = "Bullx conectada • análise M5 ativa",
                         openPairs = repository.getOpenPairs(),
                         closedPairs = repository.getClosedPairs(),
                         error = null
@@ -194,36 +194,33 @@ class TradingViewModel @Inject constructor(
         monitoringJob?.cancel()
         monitoringJob = viewModelScope.launch {
             try {
-                val pairs = repository.getOpenPairs()
-                if (pairs.isEmpty()) {
-                    _uiState.update {
-                        it.copy(
-                            isMonitoring = false,
-                            error = "A Bullx não informou ativos abertos para análise."
-                        )
-                    }
-                    return@launch
-                }
-
-                _uiState.update {
-                    it.copy(openPairs = pairs, closedPairs = repository.getClosedPairs())
-                }
                 if (!_uiState.value.isBullxConnected) {
                     _uiState.update {
                         it.copy(
                             isMonitoring = false,
-                            error = "Conecte à Bullx e aguarde a chegada dos candles antes de iniciar."
+                            error = "Conecte à Bullx antes de iniciar a análise."
                         )
                     }
                     return@launch
                 }
 
+                // Não bloquear a tela se o catálogo ainda não chegou ou se,
+                // neste instante, não houver ativos abertos. O repositório
+                // atualiza o conjunto dinamicamente e ignora ativos sem feed M5.
+                val pairs = repository.getOpenPairs()
+                _uiState.update {
+                    it.copy(
+                        openPairs = pairs,
+                        closedPairs = repository.getClosedPairs(),
+                        isMonitoring = true,
+                        error = null
+                    )
+                }
                 pairs.forEach { pair ->
                     repository.initializePair(pair)
                     updatePairStatus(pair, true)
                 }
-
-                _uiState.update { it.copy(isMonitoring = true, error = null) }
+                BullxDiagnostics.log("Monitoramento M5 iniciado; ${pairs.size} ativo(s) aberto(s) no primeiro ciclo. Aguardando/atualizando catálogo em segundo plano.")
                 repository.monitorOpenPairs()
                     .catch { error ->
                         BullxDiagnostics.log(
