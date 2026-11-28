@@ -1,5 +1,7 @@
 package com.codetech.binaryoptionstradingsignalapp.presentation.screen
 
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.RepeatMode
@@ -56,6 +58,12 @@ fun SignalAlertCard(
     onDismiss: () -> Unit
 ) {
     var clockMillis by remember(signal.entryTime) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(signal.timestamp, signal.type) {
+        val alertTone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
+        alertTone.startTone(ToneGenerator.TONE_PROP_BEEP, 400)
+        delay(450L)
+        alertTone.release()
+    }
     LaunchedEffect(signal.entryTime) {
         while (true) {
             clockMillis = System.currentTimeMillis()
@@ -164,7 +172,7 @@ fun SignalAlertCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Confidence: ${signal.confidence}%",
+                        text = "PONTUAÇÃO TÉCNICA: ${signal.confidence}/100",
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                         color = Color.White
@@ -195,6 +203,8 @@ fun SignalAlertCard(
                     ) {
                         IndicatorRow("EMA 9", String.format("%.5f", signal.indicators.ema9))
                         IndicatorRow("EMA 20", String.format("%.5f", signal.indicators.ema20))
+                        IndicatorRow("EMA 50", String.format("%.5f", signal.indicators.ema50))
+                        IndicatorRow("EMA 200", String.format("%.5f", signal.indicators.ema200))
                         IndicatorRow("RSI", signal.indicators.rsi.toInt().toString())
                         IndicatorRow("ADX", signal.indicators.adx.toInt().toString())
                     }
@@ -204,7 +214,7 @@ fun SignalAlertCard(
                 
                 // Reason
                 Text(
-                    text = signal.reason,
+                    text = "Pontuação de confluência; não representa probabilidade comprovada de vitória. ${signal.reason}",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.9f)
                 )
