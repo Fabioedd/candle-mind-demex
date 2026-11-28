@@ -28,6 +28,12 @@ class TradingRepository @Inject constructor(
     private val signalGenerator: SignalGenerator
 ) {
     private val candleHistory = mutableMapOf<CurrencyPair, MutableList<Candle>>()
+    @Volatile private var openPairs: List<CurrencyPair> = emptyList()
+    @Volatile private var closedPairs: List<CurrencyPair> = emptyList()
+    @Volatile private var pairByAssetCode: Map<String, CurrencyPair> = emptyMap()
+
+    fun getOpenPairs(): List<CurrencyPair> = openPairs
+    fun getClosedPairs(): List<CurrencyPair> = closedPairs
     private val lastSignalBucket = mutableMapOf<CurrencyPair, Long>()
     private val maxHistorySize = 300
     @Volatile private var bullxClient: BullxReadOnlyClient? = null
@@ -36,11 +42,11 @@ class TradingRepository @Inject constructor(
 
     fun getBullxStatus(): BullxReadOnlyClient.Status = bullxStatus
 
-    suspend fun connectBullx(email: String, password: String, pairs: Set<CurrencyPair>) {
-        require(pairs.isNotEmpty()) { "Selecione ao menos um ativo OTC." }
-        BullxDiagnostics.log("Repositório: iniciando fluxo de conexão para ${pairs.size} ativo(s).")
+    suspend fun connectBullx(email: String, password: String) {
+        BullxDiagnostics.log("Repositório: iniciando conexão e descoberta automática dos ativos disponíveis.")
         disconnectBullx()
         val firstMarketData = CompletableDeferred<Unit>()
+        val assetsDiscovered = CompletableDeferred<Unit>()
         val client = BullxReadOnlyClient(
             onStatus = { status ->
                 BullxDiagnostics.log("Estado do cliente: $status.")
@@ -49,7 +55,7 @@ class TradingRepository @Inject constructor(
                     status == BullxReadOnlyClient.Status.ERROR) bullxConnected = false
             },
             onCandles = { assetCode, received ->
-                val pair = runCatching { CurrencyPair.valueOf(assetCode) }.getOrNull() ?: return@BullxReadOnlyClient
+                val pair = pairByAssetCode[assetCode] ?: return@BullxReadOnlyClient
                 val converted = received.map { item ->
                     Candle(item.open, item.high, item.low, item.close, item.timestampSeconds * 1000L)
                 }.sortedBy { it.timestamp }
@@ -66,12 +72,25 @@ class TradingRepository @Inject constructor(
                     }
                     while (history.size > maxHistorySize) history.removeAt(0)
                 }
+            },
+            onAssets = { open, closed ->
+                val openMarkets = open.map { CurrencyPair.fromBroker(it.code, it.displayName, it.activeId) }
+                val closedMarkets = closed.map { CurrencyPair.fromBroker(it.code, it.displayName, it.activeId) }
+                pairByAssetCode = open.zip(openMarkets).associate { it.first.code to it.second } +
+                    closed.zip(closedMarkets).associate { it.first.code to it.second }
+                openPairs = openMarkets
+                closedPairs = closedMarkets
+                BullxDiagnostics.log("Repositório: catálogo processado; ${openMarkets.size} abertos e ${closedMarkets.size} fechados.")
+                if (!assetsDiscovered.isCompleted) assetsDiscovered.complete(Unit)
             }
         )
         bullxClient = client
         try {
-            client.connect(email, password, pairs.map { it.name }.toSet())
-            BullxDiagnostics.log("Login/WebSocket iniciado; aguardando candles por até 25 segundos.")
+            client.connect(email, password)
+            BullxDiagnostics.log("Login/WebSocket iniciado; aguardando catálogo de ativos por até 25 segundos.")
+            withTimeout(25_000L) { assetsDiscovered.await() }
+            if (openPairs.isEmpty()) throw IllegalStateException("A Bullx não informou ativos abertos para análise neste momento.")
+            BullxDiagnostics.log("Aguardando candles reais dos ativos abertos por até 25 segundos.")
             withTimeout(25_000L) { firstMarketData.await() }
             bullxConnected = true
             BullxDiagnostics.log("SUCESSO: feed de candles confirmado; conexão habilitada.")
@@ -93,14 +112,12 @@ class TradingRepository @Inject constructor(
         bullxStatus = BullxReadOnlyClient.Status.DISCONNECTED
         candleHistory.clear()
         lastSignalBucket.clear()
+        openPairs = emptyList()
+        closedPairs = emptyList()
+        pairByAssetCode = emptyMap()
     }
     private val minCandlesForSignal = 210
     private val updateIntervalMs = 10_000L
-    @Volatile private var minimumConfidence: Int? = 70
-
-    fun setMinimumConfidence(value: Int?) {
-        minimumConfidence = value?.coerceIn(0, 100)
-    }
     private val tag = "TradingRepo"
 
     @RequiresApi(Build.VERSION_CODES.O)
@@ -127,14 +144,12 @@ class TradingRepository @Inject constructor(
                     val alreadySignalled = lastSignalBucket[pair] == currentBucket
 
                     // Prepare/confirm a new signal only during the final 60 seconds of this M5 candle.
-                    // This check must work with either simulator or a future real market feed.
+                    // Live analysis uses only candles received from the Bullx feed.
                     if (millisToClose in 1L..60_000L &&
                         !alreadySignalled && history.size >= minCandlesForSignal
                     ) {
-                        val signal = signalGenerator.generateSignal(pair, history, minimumConfidence)
-                        if (signal != null && signal.type != SignalType.NONE &&
-                            (minimumConfidence == null || signal.confidence >= minimumConfidence!!)
-                        ) {
+                        val signal = signalGenerator.generateSignal(pair, history)
+                        if (signal != null && signal.type != SignalType.NONE) {
                             lastSignalBucket[pair] = currentBucket
                             Log.i(tag, "SIGNAL: ${pair.name} ${signal.type} score=${signal.confidence}/100")
                             emit(signal)
