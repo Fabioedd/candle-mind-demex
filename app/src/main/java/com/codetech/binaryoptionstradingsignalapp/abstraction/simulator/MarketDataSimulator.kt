@@ -2,6 +2,7 @@ package com.codetech.binaryoptionstradingsignalapp.abstraction.simulator
 
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
