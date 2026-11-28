@@ -217,7 +217,11 @@ fun SignalAlertCard(
                     color = Color.White
                 )
                 Text(
-                    text = if (secondsToEntry > 0L) "CONTAGEM PARA ENTRADA: ${String.format(\"%02d:%02d\", secondsToEntry / 60, secondsToEntry % 60)}" else "HORÁRIO PREVISTO ALCANÇADO — CONFIRA O GRÁFICO",
+                    text = when {
+                        secondsToEntry in 1L..10L -> "ATENÇÃO: PRÓXIMA VELA EM ${secondsToEntry}s"
+                        secondsToEntry > 10L -> "CONTAGEM PARA ENTRADA: ${String.format(\"%02d:%02d\", secondsToEntry / 60, secondsToEntry % 60)}"
+                        else -> "HORÁRIO PREVISTO ALCANÇADO — CONFIRA O GRÁFICO"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White
