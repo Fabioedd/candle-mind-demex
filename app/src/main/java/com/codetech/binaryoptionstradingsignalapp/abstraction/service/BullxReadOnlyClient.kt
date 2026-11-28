@@ -75,8 +75,11 @@ class BullxReadOnlyClient(
         require(selectedAssets.isNotEmpty()) { "Selecione ao menos um ativo." }
         require(selectedAssets.all { assets.containsKey(it) }) { "Ativo OTC não reconhecido." }
 
+        BullxDiagnostics.clear()
+        BullxDiagnostics.log("Iniciando conexão. Ativos selecionados: ${selectedAssets.size}; período: M5.")
         close()
         onStatus(Status.AUTHENTICATING)
+        BullxDiagnostics.log("Etapa 1/4: preparando autenticação HTTPS em auth.trade.bull-ex.com.")
 
         val body = FormBody.Builder()
             .add("identifier", email)
@@ -88,16 +91,26 @@ class BullxReadOnlyClient(
             .header("Accept", "application/json")
             .build()
 
-        val response = http.newCall(request).execute()
+        BullxDiagnostics.log("Enviando requisição de login (senha e dados de sessão não são registrados).")
+        val response = try { http.newCall(request).execute() } catch (e: Exception) {
+            BullxDiagnostics.log("ERRO no HTTPS de login: ${e.javaClass.simpleName}: ${e.message ?: "sem detalhes"}")
+            throw e
+        }
         response.use {
+            BullxDiagnostics.log("Resposta HTTP do login: ${it.code}.")
             if (!it.isSuccessful) throw IOException("Falha no login Bullx (HTTP ${it.code}).")
             val cookie = cookieJar.loadForRequest(request.url)
                 .firstOrNull { c -> c.name == "ssid" }?.value
-                ?: throw IOException("A Bullx não retornou sessão ssid. Pode ser necessário validar 2FA.")
+                ?: run {
+                    BullxDiagnostics.log("Login respondeu HTTP ${it.code}, mas não chegou o cookie de sessão ssid. Verificar autenticação adicional/2FA ou protocolo.")
+                    throw IOException("A Bullx não retornou sessão ssid. Pode ser necessário validar 2FA.")
+                }
             sessionId = cookie
+            BullxDiagnostics.log("Cookie de sessão recebido (valor oculto).")
         }
 
         onStatus(Status.CONNECTING)
+        BullxDiagnostics.log("Etapa 2/4: sessão obtida; abrindo WebSocket seguro.")
         val wsRequest = Request.Builder()
             .url("wss://ws.trade.bull-ex.com/echo/websocket")
             .header("Cookie", "ssid=${sessionId}")
@@ -107,6 +120,7 @@ class BullxReadOnlyClient(
             val listener = object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     socket = webSocket
+                    BullxDiagnostics.log("Etapa 3/4: WebSocket aberto (HTTP ${response.code}). Enviando identificação de sessão e inscrições dos ativos.")
                     val sid = sessionId ?: run {
                         continuation.resumeWithException(IOException("Sessão Bullx ausente."))
                         return
@@ -118,6 +132,7 @@ class BullxReadOnlyClient(
                         .toString())
 
                     selectedAssets.forEach { asset ->
+                        BullxDiagnostics.log("Solicitando candles M5 para $asset.")
                         val activeId = assets.getValue(asset)
                         webSocket.send(JSONObject()
                             .put("name", "subscribeMessage")
@@ -143,15 +158,23 @@ class BullxReadOnlyClient(
                             .put("request_id", "demex-history-$activeId")
                             .toString())
                     }
+                    BullxDiagnostics.log("WebSocket aberto; aguardando a primeira resposta de candles (isso ainda não confirma feed ativo).")
                     onStatus(Status.CONNECTED)
                     if (continuation.isActive) continuation.resume(Unit)
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
-                    runCatching { handleMessage(JSONObject(text)) }
+                    try {
+                        val root = JSONObject(text)
+                        BullxDiagnostics.log("Mensagem recebida do servidor: name=${root.optString("name", "(sem name)")}, bytes=${text.length}.")
+                        handleMessage(root)
+                    } catch (e: Exception) {
+                        BullxDiagnostics.log("ERRO ao interpretar mensagem do servidor: ${e.javaClass.simpleName}: ${e.message ?: "formato inesperado"}.")
+                    }
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    BullxDiagnostics.log("ERRO WebSocket: ${t.javaClass.simpleName}: ${t.message ?: "sem mensagem"}; HTTP=${response?.code ?: "sem resposta HTTP"}.")
                     onStatus(Status.ERROR)
                     if (continuation.isActive) continuation.resumeWithException(
                         IOException("Conexão Bullx falhou: ${t.message ?: "erro de rede"}", t)
@@ -159,6 +182,7 @@ class BullxReadOnlyClient(
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    BullxDiagnostics.log("WebSocket fechado: código=$code; motivo=${reason.ifBlank { "(vazio)" }}.")
                     socket = null
                     onStatus(Status.DISCONNECTED)
                 }
@@ -176,12 +200,15 @@ class BullxReadOnlyClient(
                 val activeId = msg.optInt("active_id", -1)
                 val asset = assets.entries.firstOrNull { it.value == activeId }?.key ?: return
                 val list = msg.optJSONArray("candles") ?: return
-                onCandles(asset, parseCandles(list))
+                val parsed = parseCandles(list)
+                BullxDiagnostics.log("Histórico recebido para $asset: ${list.length()} itens no pacote; ${parsed.size} candles válidos.")
+                onCandles(asset, parsed)
             }
             "candle-generated" -> {
                 val activeId = msg.optInt("active_id", -1)
                 val asset = assets.entries.firstOrNull { it.value == activeId }?.key ?: return
                 val candle = parseCandle(msg) ?: return
+                BullxDiagnostics.log("Atualização de candle recebida para $asset.")
                 onCandles(asset, listOf(candle))
             }
             "candles-generated" -> {
@@ -194,6 +221,7 @@ class BullxReadOnlyClient(
                     val value = candles.optJSONObject(keys.next()) ?: continue
                     parseCandle(value)?.let(result::add)
                 }
+                BullxDiagnostics.log("Candles gerados recebidos para $asset: ${result.size} válidos.")
                 if (result.isNotEmpty()) onCandles(asset, result)
             }
         }
