@@ -227,7 +227,10 @@ class BullxReadOnlyClient(
                     val sampleKey = candles.keys().asSequence().firstOrNull()
                     val sample = sampleKey?.let { candles.optJSONObject(it) }
                     val sampleFields = sample?.keys()?.asSequence()?.joinToString(",") ?: "valor não é objeto"
-                    BullxDiagnostics.log("Diagnóstico de candles para $asset: primeira chave=$sampleKey; campos do primeiro candle=$sampleFields.")
+                    val sampleValues = sample?.let {
+                        "from=${it.opt("from")}; to=${it.opt("to")}; open=${it.opt("open")}; min=${it.opt("min")}; max=${it.opt("max")}; phase=${it.opt("phase")}"
+                    } ?: "sem amostra"
+                    BullxDiagnostics.log("Diagnóstico de candles para $asset: primeira chave=$sampleKey; campos=$sampleFields; valores=$sampleValues.")
                 }
                 BullxDiagnostics.log("Candles gerados recebidos para $asset: ${result.size} válidos.")
                 if (result.isNotEmpty()) onCandles(asset, result)
@@ -248,9 +251,18 @@ class BullxReadOnlyClient(
             ?: timestampFallback
             ?: 0L
         val open = item.optDouble("open", Double.NaN)
-        val close = item.optDouble("close", item.optDouble("value", Double.NaN))
         val high = item.optDouble("max", item.optDouble("high", Double.NaN))
         val low = item.optDouble("min", item.optDouble("low", Double.NaN))
+        val explicitClose = item.optDouble("close", item.optDouble("value", Double.NaN))
+        // Some Bullx candle snapshots omit close. Only accept phase as close
+        // when it is genuinely numeric and lies inside the reported candle range.
+        val phaseClose = item.optDouble("phase", Double.NaN)
+        val close = when {
+            explicitClose.isFinite() -> explicitClose
+            phaseClose.isFinite() && low.isFinite() && high.isFinite() &&
+                phaseClose >= low && phaseClose <= high -> phaseClose
+            else -> Double.NaN
+        }
         if (time <= 0L || !open.isFinite() || !close.isFinite() ||
             !high.isFinite() || !low.isFinite() || high < low) return null
         return BrokerCandle(time, open, high, low, close)
