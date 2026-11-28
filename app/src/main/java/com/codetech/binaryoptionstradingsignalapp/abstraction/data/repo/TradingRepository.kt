@@ -28,7 +28,7 @@ class TradingRepository @Inject constructor(
     private val candleHistory = mutableMapOf<CurrencyPair, MutableList<Candle>>()
     private val maxHistorySize = 150
     private val minCandlesForSignal = 30
-    private val updateIntervalMs = 60000L
+    private val updateIntervalMs = 300000L
     private var useSimulator: Boolean = true
     private val TAG = "TradingRepo"
 
@@ -47,7 +47,7 @@ class TradingRepository @Inject constructor(
             try {
                 val candles = apiService.fetchTimeSeries(
                     pair = pair,
-                    interval = "1min"
+                    interval = "5min"
                 )
                 if (candles.isNotEmpty()) {
                     val sorted = candles.sortedBy { it.timestamp }.toMutableList()
@@ -88,7 +88,7 @@ class TradingRepository @Inject constructor(
                         listOf(simulator.generateNextCandle(pair, history.last()))
                     }
                 } else {
-                    apiService.fetchTimeSeries(pair, "1min")
+                    apiService.fetchTimeSeries(pair, "5min")
                 }
 
                 if (newCandles.isNotEmpty()) {
@@ -129,8 +129,7 @@ class TradingRepository @Inject constructor(
                 Log.e(TAG, "Monitoring error for ${pair.name}", e)
             }
 
-            val jitter = Random.nextLong(-10000L, 15000L)
-            delay(updateIntervalMs + jitter.coerceAtLeast(0L))
+            delay(updateIntervalMs)
         }
     }
 
