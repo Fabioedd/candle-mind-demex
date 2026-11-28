@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -46,10 +44,10 @@ fun MonitoringStatusSection(
         
         Spacer(modifier = Modifier.height(12.dp))
         
-        LazyColumn(
+        Column(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(pairStatuses.filter { it.isMonitoring }) { status ->
+            pairStatuses.filter { it.isMonitoring }.forEach { status ->
                 PairStatusCard(status)
             }
         }
