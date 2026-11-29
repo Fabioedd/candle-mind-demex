@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -70,16 +71,7 @@ fun MainScreen(
     var bullxEmail by remember { mutableStateOf("") }
     var bullxPassword by remember { mutableStateOf("") }
 
-    // Keep the main alert highlighted until its scheduled M5 entry time.
-    // Afterwards it remains available in the compact recent-signals list.
-    LaunchedEffect(uiState.currentSignal) {
-        val activeSignal = uiState.currentSignal ?: return@LaunchedEffect
-        val entryMillis = activeSignal.entryTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        while (System.currentTimeMillis() < entryMillis) delay(500L)
-        viewModel.dismissSignal()
-    }
-
-    Scaffold(
+retirar sumiço automático    Scaffold(
         topBar = {
             TopAppBar(
                 title = {
@@ -255,20 +247,27 @@ fun MainScreen(
                 )
 
 
-                AnimatedVisibility(
-                    visible = uiState.currentSignal != null,
-                    enter = slideInVertically() + fadeIn(),
-                    exit = slideOutVertically() + fadeOut()
-                ) {
-                    uiState.currentSignal?.let { signal ->
-                        SignalAlertCard(
-                            signal = signal,
-                            onDismiss = { viewModel.dismissSignal() }
-                        )
+                // Dois sinais do mesmo tamanho: o anterior à esquerda e o mais novo à direita.
+                if (uiState.previousSignal != null || uiState.currentSignal != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopStart) {
+                            uiState.previousSignal?.let { signal ->
+                                SignalAlertCard(signal = signal, onDismiss = {})
+                            }
+                        }
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopEnd) {
+                            uiState.currentSignal?.let { signal ->
+                                SignalAlertCard(signal = signal, onDismiss = {})
+                            }
+                        }
                     }
                 }
 
-                if (uiState.currentSignal == null) {
+                if (uiState.currentSignal == null && uiState.previousSignal == null) {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
