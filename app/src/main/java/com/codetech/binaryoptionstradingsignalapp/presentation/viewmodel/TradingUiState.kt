@@ -447,7 +447,7 @@ class TradingViewModel @Inject constructor(
                 // O sinal que estava à direita passa para a esquerda; o novo ocupa a direita.
                 state.copy(
                     pairStatuses = newStatuses,
-                    previousSignal = state.currentSignal,
+                    previousSignal = state.currentSignal ?: state.previousSignal,
                     currentSignal = signal
                 )
             } else {
