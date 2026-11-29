@@ -311,18 +311,26 @@ class BullxReadOnlyClient(
     }
 
     private fun handleMessage(root: JSONObject) {
-        val name = root.optString("name")
+        val rootName = root.optString("name")
         val rawMsg = root.opt("msg")
-        val msg = when (rawMsg) {
+        val outerMsg = when (rawMsg) {
             is JSONObject -> rawMsg
             is String -> runCatching { JSONObject(rawMsg) }.getOrNull()
             else -> null
         }
+        // Accept both direct events and the sendMessage/subscribeMessage envelope.
+        val nestedName = outerMsg?.optString("name").orEmpty()
+        val isEnvelope = rootName == "sendMessage" || rootName == "subscribeMessage"
+        val name = if (isEnvelope && nestedName.isNotBlank()) nestedName else rootName
+        val msg = if (isEnvelope && nestedName.isNotBlank()) {
+            outerMsg?.optJSONObject("msg") ?: outerMsg?.optJSONObject("body") ?: outerMsg
+        } else outerMsg
 
         val requestId = root.optString("request_id")
         val requestAssetId = Regex("demex-history-(\\d+)").find(requestId)
             ?.groupValues?.getOrNull(1)?.toIntOrNull()
         val activeId = msg?.optInt("active_id", -1)?.takeIf { it > 0 }
+            ?: outerMsg?.optInt("active_id", -1)?.takeIf { it > 0 }
             ?: root.optInt("active_id", -1).takeIf { it > 0 }
             ?: requestAssetId
         val asset = activeId?.let { id -> assetsById[id]?.code }
