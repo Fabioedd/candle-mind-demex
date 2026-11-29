@@ -46,8 +46,9 @@ class TradingRepository @Inject constructor(
         if (bullxConnected) bullxClient?.refreshDigitalCatalog()
     }
     @Volatile private var lastGlobalSignalBucket: Long? = null
-    @Volatile private var signalPending: Boolean = false
-    @Volatile private var pendingSignalKey: String? = null
+    // Cada sinal mantém seu próprio vencimento; uma nova entrada é liberada
+    // quando todos os sinais ativos estiverem a 60 segundos ou menos do fim.
+    private val pendingSignalExpiries = mutableMapOf<String, Long>()
     @Volatile private var primaryScript: String = LuaStrategyEngine.DEFAULT_SCRIPT
     @Volatile private var primaryScriptEnabled: Boolean = true
     @Volatile private var secondaryScript: String = ""
@@ -62,10 +63,7 @@ class TradingRepository @Inject constructor(
 
     fun completePendingSignal(signal: TradingSignal) {
         val key = "${signal.pair.name}|${signal.type}|${signal.entryTime}"
-        if (pendingSignalKey == key) {
-            pendingSignalKey = null
-            signalPending = false
-        }
+        synchronized(pendingSignalExpiries) { pendingSignalExpiries.remove(key) }
     }
     private val maxHistorySize = 300
     @Volatile private var bullxClient: BullxReadOnlyClient? = null
@@ -161,8 +159,7 @@ class TradingRepository @Inject constructor(
         bullxStatus = BullxReadOnlyClient.Status.DISCONNECTED
         candleHistory.clear()
         lastGlobalSignalBucket = null
-        signalPending = false
-        pendingSignalKey = null
+        synchronized(pendingSignalExpiries) { pendingSignalExpiries.clear() }
         openPairs = emptyList()
         closedPairs = emptyList()
         pairByAssetCode = emptyMap()
@@ -215,9 +212,13 @@ class TradingRepository @Inject constructor(
                 val candleBucket = latestMarketCandleTime?.let { (it / 300_000L) * 300_000L }
                 val currentBucket = candleBucket ?: clockBucket
 
-                // Scan only during the final 40 seconds of the M5 candle. Do not publish until
-                // all open assets have been compared for the same scan.
-                if (!signalPending && millisToClose in 1L..40_000L && candleBucket != null &&
+                // Uma nova entrada pode ser emitida quando não há sinal pendente
+                // ou quando todos os sinais ativos estão nos últimos 60 segundos.
+                val anotherEntryAllowed = synchronized(pendingSignalExpiries) {
+                    pendingSignalExpiries.values.none { expiry -> expiry - now > 60_000L }
+                }
+                // A janela de análise acompanha os últimos 60 segundos da vela M5.
+                if (anotherEntryAllowed && millisToClose in 1L..60_000L && candleBucket != null &&
                     lastGlobalSignalBucket != currentBucket) {
                     val withoutFreshFeed = openPairs.size - availablePairs.size
                     val insufficientHistory = mutableListOf<String>()
@@ -281,8 +282,12 @@ class TradingRepository @Inject constructor(
 
                     val bestSignal = candidates.maxByOrNull { it.confidence }
                     if (bestSignal != null) {
-                        signalPending = true
-                        pendingSignalKey = "${bestSignal.pair.name}|${bestSignal.type}|${bestSignal.entryTime}"
+                        val signalKey = "${bestSignal.pair.name}|${bestSignal.type}|${bestSignal.entryTime}"
+                        val expiryMillis = bestSignal.entryTime.atZone(java.time.ZoneId.systemDefault())
+                            .toInstant().toEpochMilli() + bestSignal.expiryMinutes * 60_000L
+                        synchronized(pendingSignalExpiries) {
+                            pendingSignalExpiries[signalKey] = expiryMillis
+                        }
                         lastGlobalSignalBucket = currentBucket
                         Log.i(
                             tag,
