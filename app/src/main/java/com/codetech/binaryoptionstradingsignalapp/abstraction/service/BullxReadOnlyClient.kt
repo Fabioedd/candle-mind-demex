@@ -200,9 +200,9 @@ class BullxReadOnlyClient(
         ws.send(JSONObject()
             .put("name", "subscribeMessage")
             .put("msg", JSONObject()
-                .put("name", "candles-generated")
+                .put("name", "candle-generated")
                 .put("params", JSONObject().put("routingFilters",
-                    JSONObject().put("active_id", activeId.toString()))))
+                    JSONObject().put("active_id", activeId.toString()).put("size", 300))))
             .put("request_id", "demex-sub-$activeId")
             .toString())
         ws.send(JSONObject()
@@ -215,8 +215,7 @@ class BullxReadOnlyClient(
                     .put("split_normalization", true)
                     .put("size", 300)
                     .put("to", System.currentTimeMillis() / 1000)
-                    .put("count", 250)
-                    .put("", activeId)))
+                    .put("count", 300)))
             .put("request_id", "demex-history-$activeId")
             .toString())
     }
@@ -229,11 +228,16 @@ class BullxReadOnlyClient(
         // under "digital" or, in older protocol versions, under "turbo".
         // Never read "binary" here: Binary assets must not enter this app's scan.
         val digitalSection = msg.optJSONObject("digital")
-        val legacyDigitalSection = if (digitalSection == null) msg.optJSONObject("turbo") else null
-        val catalogSection = digitalSection ?: legacyDigitalSection
+        val turboSection = msg.optJSONObject("turbo")
+        val binarySection = msg.optJSONObject("binary")
+        // Accept all catalog containers used by Bullx protocol versions. The
+        // initialization payload observed in the working app can expose actives
+        // under binary and turbo rather than digital.
+        val catalogSection = digitalSection ?: turboSection ?: binarySection
         val catalogLabel = when {
             digitalSection != null -> "digital"
-            legacyDigitalSection != null -> "turbo (legacy Digital feed)"
+            turboSection != null -> "turbo"
+            binarySection != null -> "binary"
             else -> "not-found"
         }
         BullxDiagnostics.log(
@@ -241,7 +245,7 @@ class BullxReadOnlyClient(
                 "chaves-raiz=${msg.keys().asSequence().joinToString(",")}."
         )
         if (catalogSection == null) {
-            BullxDiagnostics.log("Catálogo Digital não reconhecido; nenhum ativo será inventado nem serão usados ativos Binary.")
+            BullxDiagnostics.log("Catálogo não reconhecido: initialization-data sem digital, turbo ou binary; nenhum ativo será inventado.")
             onAssets(emptyList(), emptyList())
             return
         }
@@ -329,12 +333,10 @@ class BullxReadOnlyClient(
 
         when (name) {
             "initialization-data" -> {
-                val digital = msg.optJSONObject("digital")
-                val actives = digital?.optJSONObject("actives")
+                val containers = listOf("digital", "binary", "turbo").mapNotNull { key -> msg.optJSONObject(key)?.let { key to it } }
                 BullxDiagnostics.log(
-                    "Estrutura do catálogo Digital: chaves-raiz=${msg.keys().asSequence().joinToString(",")}; " +
-                        "digital-presente=${digital != null}; chaves-digital=${digital?.keys()?.asSequence()?.joinToString(",") ?: "nenhuma"}; " +
-                        "actives-presente=${actives != null}; total-actives=${actives?.length() ?: 0}."
+                    "Estrutura do catálogo: chaves-raiz=${msg.keys().asSequence().joinToString(",")}; " +
+                        "seções=${containers.map { it.first }}; total-actives=${containers.sumOf { it.second.optJSONObject("actives")?.length() ?: 0 }}."
                 )
                 parseAssetCatalog(msg)
             }
