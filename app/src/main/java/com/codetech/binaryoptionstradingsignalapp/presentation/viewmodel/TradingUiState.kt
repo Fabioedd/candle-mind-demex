@@ -10,6 +10,9 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.PairSta
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.repo.TradingRepository
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
+import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -39,13 +42,22 @@ data class TradingUiState(
     val draws: Int = 0,
     val pendingResults: Int = 0,
     val bullxStatus: String = "Desconectado",
-    val isBullxConnected: Boolean = false
+    val isBullxConnected: Boolean = false,
+    val primaryScript: String = LuaStrategyEngine.DEFAULT_SCRIPT,
+    val primaryScriptEnabled: Boolean = true,
+    val secondaryScript: String = "",
+    val secondaryScriptEnabled: Boolean = false,
+    val telegramToken: String = "",
+    val telegramChatId: String = "",
+    val telegramStatus: String = "Telegram ainda não configurado"
 )
 
 @HiltViewModel
 class TradingViewModel @Inject constructor(
     private val repository: TradingRepository,
-    @ApplicationContext private val appContext: Context
+    @ApplicationContext private val appContext: Context,
+    private val settingsStore: AppSettingsStore,
+    private val telegramNotifier: TelegramNotifier
 ) : ViewModel() {
     
     private val _uiState = MutableStateFlow(TradingUiState())
@@ -59,11 +71,87 @@ class TradingViewModel @Inject constructor(
     private val resultJobs = mutableMapOf<String, Job>()
 
     init {
+        val primary = settingsStore.loadPrimaryScript()
+        val secondary = settingsStore.loadSecondaryScript()
+        val primaryEnabled = settingsStore.isPrimaryEnabled()
+        val secondaryEnabled = settingsStore.isSecondaryEnabled()
+        repository.configureStrategies(primary, primaryEnabled, secondary, secondaryEnabled)
         _uiState.update { it.copy(
+            primaryScript = primary,
+            primaryScriptEnabled = primaryEnabled,
+            secondaryScript = secondary,
+            secondaryScriptEnabled = secondaryEnabled,
+            telegramToken = settingsStore.telegramToken(),
+            telegramChatId = settingsStore.telegramChatId(),
             wins = statsPrefs.getInt("wins", 0),
             losses = statsPrefs.getInt("losses", 0),
             draws = statsPrefs.getInt("draws", 0)
         ) }
+    }
+
+    fun updatePrimaryScript(value: String) { _uiState.update { it.copy(primaryScript = value) } }
+    fun updatePrimaryEnabled(value: Boolean) { _uiState.update { it.copy(primaryScriptEnabled = value) } }
+    fun updateSecondaryScript(value: String) { _uiState.update { it.copy(secondaryScript = value) } }
+    fun updateSecondaryEnabled(value: Boolean) { _uiState.update { it.copy(secondaryScriptEnabled = value) } }
+    fun updateTelegramToken(value: String) { _uiState.update { it.copy(telegramToken = value) } }
+    fun updateTelegramChatId(value: String) { _uiState.update { it.copy(telegramChatId = value) } }
+
+    fun saveSettings() {
+        val state = _uiState.value
+        if (state.primaryScriptEnabled && state.primaryScript.isBlank()) {
+            _uiState.update { it.copy(error = "O Script 1 está ativo, mas o código Lua está vazio.") }
+            return
+        }
+        if (state.secondaryScriptEnabled && state.secondaryScript.isBlank()) {
+            _uiState.update { it.copy(error = "O Script 2 está ativo, mas o código Lua está vazio.") }
+            return
+        }
+        settingsStore.saveScripts(state.primaryScript, state.primaryScriptEnabled, state.secondaryScript, state.secondaryScriptEnabled)
+        settingsStore.saveTelegram(state.telegramToken, state.telegramChatId)
+        repository.configureStrategies(state.primaryScript, state.primaryScriptEnabled, state.secondaryScript, state.secondaryScriptEnabled)
+        _uiState.update {
+            it.copy(
+                telegramStatus = if (state.telegramToken.isBlank() || state.telegramChatId.isBlank())
+                    "Telegram não configurado" else "Configurações salvas; token protegido neste aparelho",
+                error = null
+            )
+        }
+    }
+
+    fun testTelegram() {
+        val state = _uiState.value
+        settingsStore.saveTelegram(state.telegramToken, state.telegramChatId)
+        viewModelScope.launch {
+            _uiState.update { it.copy(telegramStatus = "Testando envio...") }
+            val result = telegramNotifier.send(
+                state.telegramToken, state.telegramChatId,
+                "Candle Mind DEMEX conectado ao Telegram. Alertas M5 e resultados serão enviados aqui."
+            )
+            _uiState.update {
+                it.copy(telegramStatus = result.fold(
+                    { "Telegram conectado e mensagem de teste enviada." },
+                    { error -> "Falha no Telegram: " + (error.message ?: "erro desconhecido") }
+                ))
+            }
+        }
+    }
+
+    private fun sendTelegramSignal(signal: TradingSignal) {
+        val state = _uiState.value
+        if (state.telegramToken.isBlank() || state.telegramChatId.isBlank()) return
+        val direction = if (signal.type == SignalType.BUY) "CALL" else "PUT"
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
+        val entry = signal.entryTime.format(formatter)
+        val expiry = signal.entryTime.plusMinutes(signal.expiryMinutes.toLong()).format(formatter)
+        val message = "SINAL DEMEX M5\nAtivo: " + signal.pair.displayName +
+            "\nDireção: " + direction + "\nEntrada: " + entry +
+            "\nExpiração: " + signal.expiryMinutes + " minutos (até " + expiry + ")" +
+            "\nConfluência: " + signal.confidence + "/100\n" + signal.reason
+        viewModelScope.launch {
+            telegramNotifier.send(state.telegramToken, state.telegramChatId, message).onFailure { error ->
+                _uiState.update { current -> current.copy(telegramStatus = "Falha ao enviar sinal: " + (error.message ?: "erro")) }
+            }
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
@@ -126,8 +214,25 @@ class TradingViewModel @Inject constructor(
                     statsPrefs.edit().putInt("losses", total).apply()
                     _uiState.update { it.copy(losses = total) }
                 }
+                repository.completePendingSignal()
+                val currentWins = statsPrefs.getInt("wins", 0)
+                val currentLosses = statsPrefs.getInt("losses", 0)
+                val settled = currentWins + currentLosses
+                val accuracy = if (settled > 0) currentWins * 100.0 / settled else 0.0
+                val resultText = if (isWin) "WIN" else "LOSS"
+                val direction = if (signal.type == SignalType.BUY) "CALL" else "PUT"
+                val resultMessage = "RESULTADO DEMEX M5\nAtivo: " + signal.pair.displayName +
+                    "\nDireção: " + direction + "\nResultado: " + resultText +
+                    "\nPreço de entrada: " + entryPrice + "\nPreço final: " + expiryPrice +
+                    "\n\nPLACAR GERAL\nWIN: " + currentWins + " | LOSS: " + currentLosses +
+                    "\nAssertividade: " + String.format("%.1f", accuracy) + "%"
+                val telegram = _uiState.value
+                if (telegram.telegramToken.isNotBlank() && telegram.telegramChatId.isNotBlank()) {
+                    telegramNotifier.send(telegram.telegramToken, telegram.telegramChatId, resultMessage)
+                }
                 BullxDiagnostics.log(
-                    "RESULTADO DIGITAL M5: ${signal.pair.displayName} ${signal.type}; entrada=$entryPrice; vencimento=$expiryPrice; resultado=${if (isWin) "WIN" else "LOSS"}."
+                    "RESULTADO DIGITAL M5: " + signal.pair.displayName + " " + signal.type +
+                        "; entrada=" + entryPrice + "; vencimento=" + expiryPrice + "; resultado=" + resultText + "."
                 )
             } finally {
                 _uiState.update { it.copy(pendingResults = (it.pendingResults - 1).coerceAtLeast(0)) }
@@ -328,7 +433,10 @@ class TradingViewModel @Inject constructor(
             )
         }
         addToHistory(signal)
-        if (signal.type != SignalType.NONE && signal.isValid()) trackSignalResult(signal)
+        if (signal.type != SignalType.NONE && signal.isValid()) {
+            sendTelegramSignal(signal)
+            trackSignalResult(signal)
+        }
     }
     
     private fun addToHistory(signal: TradingSignal) {
