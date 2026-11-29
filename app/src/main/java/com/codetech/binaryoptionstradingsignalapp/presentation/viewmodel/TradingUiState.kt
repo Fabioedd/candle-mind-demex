@@ -40,7 +40,6 @@ data class TradingUiState(
     val error: String? = null,
     val wins: Int = 0,
     val losses: Int = 0,
-    val draws: Int = 0,
     val pendingResults: Int = 0,
     val bullxStatus: String = "Desconectado",
     val isBullxConnected: Boolean = false,
@@ -86,7 +85,6 @@ class TradingViewModel @Inject constructor(
             telegramChatId = settingsStore.telegramChatId(),
             wins = statsPrefs.getInt("wins", 0),
             losses = statsPrefs.getInt("losses", 0),
-            draws = statsPrefs.getInt("draws", 0)
         ) }
     }
 
@@ -263,7 +261,7 @@ class TradingViewModel @Inject constructor(
                 resultJobs.values.toList().forEach { it.cancel() }
                 resultJobs.clear()
                 trackedSignals.clear()
-                statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).putInt("draws", 0).apply()
+                statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).apply()
                 _uiState.update {
                     it.copy(
                         isBullxConnected = true,
@@ -272,7 +270,6 @@ class TradingViewModel @Inject constructor(
                         closedPairs = repository.getClosedPairs(),
                         wins = 0,
                         losses = 0,
-                        draws = 0,
                         pendingResults = 0,
                         currentSignal = null,
                         previousSignal = null,
