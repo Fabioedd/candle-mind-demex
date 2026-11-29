@@ -214,7 +214,7 @@ class TradingViewModel @Inject constructor(
                     statsPrefs.edit().putInt("losses", total).apply()
                     _uiState.update { it.copy(losses = total) }
                 }
-                repository.completePendingSignal()
+                repository.completePendingSignal(signal)
                 val currentWins = statsPrefs.getInt("wins", 0)
                 val currentLosses = statsPrefs.getInt("losses", 0)
                 val settled = currentWins + currentLosses
