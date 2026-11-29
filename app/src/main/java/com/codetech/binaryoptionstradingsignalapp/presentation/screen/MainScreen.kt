@@ -71,7 +71,7 @@ fun MainScreen(
     var bullxEmail by remember { mutableStateOf("") }
     var bullxPassword by remember { mutableStateOf("") }
 
-retirar sumiço automático    Scaffold(
+    Scaffold(
         topBar = {
             TopAppBar(
                 title = {
