@@ -227,19 +227,22 @@ class BullxReadOnlyClient(
         // Bullx's initialization payload may expose its Digital instruments
         // under "digital" or, in older protocol versions, under "turbo".
         // Never read "binary" here: Binary assets must not enter this app's scan.
-        val digitalSection = msg.optJSONObject("digital")
-        val turboSection = msg.optJSONObject("turbo")
-        val binarySection = msg.optJSONObject("binary")
-        // Accept all catalog containers used by Bullx protocol versions. The
-        // initialization payload observed in the working app can expose actives
-        // under binary and turbo rather than digital.
-        val catalogSection = digitalSection ?: turboSection ?: binarySection
-        val catalogLabel = when {
-            digitalSection != null -> "digital"
-            turboSection != null -> "turbo"
-            binarySection != null -> "binary"
-            else -> "not-found"
+        // Merge all catalog sections that Bullx actually returns. Some accounts
+        // expose Digital assets under turbo, while other protocol versions also
+        // include binary; reading only the first section silently drops assets.
+        val sections = listOf("digital", "binary", "turbo").mapNotNull { key ->
+            msg.optJSONObject(key)?.optJSONObject("actives")?.let { key to it }
         }
+        val mergedActives = JSONObject()
+        sections.forEach { (_, actives) ->
+            val keys = actives.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (!mergedActives.has(key)) mergedActives.put(key, actives.opt(key))
+            }
+        }
+        val catalogSection = if (sections.isNotEmpty()) JSONObject().put("actives", mergedActives) else null
+        val catalogLabel = sections.joinToString("+") { it.first }.ifBlank { "not-found" }
         BullxDiagnostics.log(
             "Leitura do catálogo de opções Digitais: seção=$catalogLabel; " +
                 "chaves-raiz=${msg.keys().asSequence().joinToString(",")}."
