@@ -34,6 +34,7 @@ data class TradingUiState(
     val closedPairs: List<CurrencyPair> = emptyList(),
     val pairStatuses: Map<CurrencyPair, PairStatus> = emptyMap(),
     val currentSignal: TradingSignal? = null,
+    val previousSignal: TradingSignal? = null,
     val signalHistory: List<TradingSignal> = emptyList(),
     val isMonitoring: Boolean = false,
     val error: String? = null,
@@ -170,6 +171,8 @@ class TradingViewModel @Inject constructor(
                 while (System.currentTimeMillis() < expiryMillis) {
                     delay((expiryMillis - System.currentTimeMillis()).coerceAtLeast(1L).coerceAtMost(2_000L))
                 }
+                // A interface só manda o sinal para o histórico quando sua expiração termina.
+                archiveExpiredSignal(signal)
 
                 // Accept either one M5 candle or the smaller candles that compose
                 // the same M5 interval. This avoids losing results on timestamp
@@ -256,12 +259,24 @@ class TradingViewModel @Inject constructor(
                 withContext(Dispatchers.IO) {
                     repository.connectBullx(email.trim(), password)
                 }
+                // A cada nova conexão bem-sucedida, iniciar um placar de sessão zerado.
+                resultJobs.values.toList().forEach { it.cancel() }
+                resultJobs.clear()
+                trackedSignals.clear()
+                statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).putInt("draws", 0).apply()
                 _uiState.update {
                     it.copy(
                         isBullxConnected = true,
                         bullxStatus = "Bullx conectada • análise M5 ativa",
                         openPairs = repository.getOpenPairs(),
                         closedPairs = repository.getClosedPairs(),
+                        wins = 0,
+                        losses = 0,
+                        draws = 0,
+                        pendingResults = 0,
+                        currentSignal = null,
+                        previousSignal = null,
+                        signalHistory = emptyList(),
                         error = null
                     )
                 }
@@ -419,30 +434,56 @@ class TradingViewModel @Inject constructor(
 
     @RequiresApi(Build.VERSION_CODES.O)
     private fun handleNewSignal(signal: TradingSignal) {
-        _uiState.update {
-            val newStatuses = it.pairStatuses.toMutableMap()
+        val validSignal = signal.type != SignalType.NONE && signal.isValid()
+        _uiState.update { state ->
+            val newStatuses = state.pairStatuses.toMutableMap()
             val old = newStatuses[signal.pair] ?: PairStatus(signal.pair)
             newStatuses[signal.pair] = old.copy(
                 lastCandle = repository.getCandles(signal.pair).lastOrNull(),
                 lastIndicators = repository.getLatestIndicators(signal.pair),
                 lastSignal = signal
             )
-            it.copy(
-                pairStatuses = newStatuses,
-                currentSignal = signal.takeIf { it.type != SignalType.NONE && it.isValid() }
-            )
+            if (validSignal) {
+                // O sinal que estava à direita passa para a esquerda; o novo ocupa a direita.
+                state.copy(
+                    pairStatuses = newStatuses,
+                    previousSignal = state.currentSignal,
+                    currentSignal = signal
+                )
+            } else {
+                state.copy(pairStatuses = newStatuses)
+            }
         }
-        addToHistory(signal)
-        if (signal.type != SignalType.NONE && signal.isValid()) {
+        if (validSignal) {
             sendTelegramSignal(signal)
             trackSignalResult(signal)
         }
     }
-    
-    private fun addToHistory(signal: TradingSignal) {
-        _uiState.update {
-            val history = (listOf(signal) + it.signalHistory).take(maxSignalHistory)
-            it.copy(signalHistory = history)
+
+    private fun archiveExpiredSignal(signal: TradingSignal) {
+        val key = "${signal.pair.name}-${signal.type}-${signal.entryTime}"
+        _uiState.update { state ->
+            val history = if (state.signalHistory.any {
+                    "${it.pair.name}-${it.type}-${it.entryTime}" == key
+                }) state.signalHistory else (listOf(signal) + state.signalHistory).take(maxSignalHistory)
+
+            when {
+                state.previousSignal?.let {
+                    "${it.pair.name}-${it.type}-${it.entryTime}" == key
+                } == true -> state.copy(
+                    previousSignal = state.currentSignal,
+                    currentSignal = null,
+                    signalHistory = history
+                )
+                state.currentSignal?.let {
+                    "${it.pair.name}-${it.type}-${it.entryTime}" == key
+                } == true -> state.copy(
+                    currentSignal = state.previousSignal,
+                    previousSignal = null,
+                    signalHistory = history
+                )
+                else -> state.copy(signalHistory = history)
+            }
         }
     }
     
