@@ -94,7 +94,7 @@ return M
 """
     }
 
-    fun analyze(script: String, candles: List<Candle>): LuaDecision? {
+    fun analyze(script: String, candles: List<Candle>, onRejected: (String) -> Unit = {}): LuaDecision? {
         require(script.isNotBlank()) { "O script Lua está vazio." }
         require(script.length <= 50_000) { "O script Lua excede 50 KB." }
         require(candles.size >= 210) { "São necessários pelo menos 210 candles M5." }
@@ -128,18 +128,36 @@ return M
             "PUT", "SELL", "VENDA" -> SignalType.SELL
             else -> SignalType.NONE
         }
-        if (type == SignalType.NONE) return null
+        val rejectionReason = result.get("reason").optjstring("Script retornou NONE sem explicar o motivo.")
+        if (type == SignalType.NONE) {
+            onRejected(rejectionReason)
+            return null
+        }
         val confidence = result.get("confidence").optint(0).coerceIn(0, 100)
-        if (confidence <= 0) return null
+        if (confidence <= 0) {
+            onRejected("Confiança retornada pelo script é zero ou inválida: $rejectionReason")
+            return null
+        }
         return LuaDecision(type, confidence, result.get("reason").optjstring("Sinal confirmado pelo script Lua"))
     }
 
     fun combine(candles: List<Candle>, primaryScript: String, primaryEnabled: Boolean,
-        secondaryScript: String, secondaryEnabled: Boolean): LuaDecision? {
-        if (!primaryEnabled && !secondaryEnabled) return null
-        val first = if (primaryEnabled) analyze(primaryScript, candles) ?: return null else null
-        val second = if (secondaryEnabled) analyze(secondaryScript, candles) ?: return null else null
-        if (first != null && second != null && first.type != second.type) return null
+        secondaryScript: String, secondaryEnabled: Boolean,
+        onRejected: (String) -> Unit = {}): LuaDecision? {
+        if (!primaryEnabled && !secondaryEnabled) {
+            onRejected("Nenhum script está ativado.")
+            return null
+        }
+        val first = if (primaryEnabled) analyze(primaryScript, candles) {
+            onRejected("Script 1: $it")
+        } ?: return null else null
+        val second = if (secondaryEnabled) analyze(secondaryScript, candles) {
+            onRejected("Script 2: $it")
+        } ?: return null else null
+        if (first != null && second != null && first.type != second.type) {
+            onRejected("Scripts discordam: Script 1=${first.type}; Script 2=${second.type}.")
+            return null
+        }
         val selected = first ?: second ?: return null
         val confidence = if (first != null && second != null) minOf(first.confidence, second.confidence) else selected.confidence
         val reason = if (first != null && second != null)
