@@ -1,6 +1,10 @@
 package com.codetech.binaryoptionstradingsignalapp.di
 
+import android.content.Context
+import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.IndicatorsCalculator
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.SignalGenerator
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AlphaVantageService
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.repo.TradingRepository
@@ -14,6 +18,18 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
+
+    @Provides
+    @Singleton
+    fun provideLuaStrategyEngine(): LuaStrategyEngine = LuaStrategyEngine()
+
+    @Provides
+    @Singleton
+    fun provideAppSettingsStore(@dagger.hilt.android.qualifiers.ApplicationContext context: Context): AppSettingsStore = AppSettingsStore(context)
+
+    @Provides
+    @Singleton
+    fun provideTelegramNotifier(): TelegramNotifier = TelegramNotifier()
 
     @Provides
     @Singleton
@@ -40,9 +56,10 @@ object AppModule {
     fun provideTradingRepository(
         apiService: AlphaVantageService,
         simulator: MarketDataSimulator,
-        signalGenerator: SignalGenerator
+        signalGenerator: SignalGenerator,
+        luaStrategyEngine: LuaStrategyEngine
     ): TradingRepository {
-        return TradingRepository(apiService, simulator,signalGenerator)
+        return TradingRepository(apiService, simulator, signalGenerator, luaStrategyEngine)
     }
 
     @Provides
