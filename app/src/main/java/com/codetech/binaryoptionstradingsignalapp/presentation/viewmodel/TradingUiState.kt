@@ -9,6 +9,10 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.PairStatus
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.repo.TradingRepository
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
+import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -19,48 +23,134 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import java.time.ZoneId
 import javax.inject.Inject
 
 data class TradingUiState(
-    val selectedPairs: Set<CurrencyPair> = emptySet(),
+    val openPairs: List<CurrencyPair> = emptyList(),
+    val closedPairs: List<CurrencyPair> = emptyList(),
     val pairStatuses: Map<CurrencyPair, PairStatus> = emptyMap(),
     val currentSignal: TradingSignal? = null,
+    val previousSignal: TradingSignal? = null,
     val signalHistory: List<TradingSignal> = emptyList(),
     val isMonitoring: Boolean = false,
     val error: String? = null,
     val wins: Int = 0,
     val losses: Int = 0,
-    val draws: Int = 0,
     val pendingResults: Int = 0,
-    val minimumConfidence: Int? = 70
+    val bullxStatus: String = "Desconectado",
+    val isBullxConnected: Boolean = false,
+    val primaryScript: String = LuaStrategyEngine.DEFAULT_SCRIPT,
+    val primaryScriptEnabled: Boolean = true,
+    val secondaryScript: String = "",
+    val secondaryScriptEnabled: Boolean = false,
+    val telegramToken: String = "",
+    val telegramChatId: String = "",
+    val telegramStatus: String = "Telegram ainda não configurado"
 )
 
 @HiltViewModel
 class TradingViewModel @Inject constructor(
     private val repository: TradingRepository,
-    @ApplicationContext private val appContext: Context
+    @ApplicationContext private val appContext: Context,
+    private val settingsStore: AppSettingsStore,
+    private val telegramNotifier: TelegramNotifier
 ) : ViewModel() {
     
     private val _uiState = MutableStateFlow(TradingUiState())
     val uiState: StateFlow<TradingUiState> = _uiState.asStateFlow()
     
-    private val monitoringJobs = mutableMapOf<CurrencyPair, Job>()
+    private var monitoringJob: Job? = null
+    private var catalogSyncJob: Job? = null
     private val maxSignalHistory = 20
     private val statsPrefs = appContext.getSharedPreferences("simulated_signal_stats", Context.MODE_PRIVATE)
-    private val settingsPrefs = appContext.getSharedPreferences("signal_settings", Context.MODE_PRIVATE)
     private val trackedSignals = mutableSetOf<String>()
     private val resultJobs = mutableMapOf<String, Job>()
 
     init {
+        val primary = settingsStore.loadPrimaryScript()
+        val secondary = settingsStore.loadSecondaryScript()
+        val primaryEnabled = settingsStore.isPrimaryEnabled()
+        val secondaryEnabled = settingsStore.isSecondaryEnabled()
+        repository.configureStrategies(primary, primaryEnabled, secondary, secondaryEnabled)
         _uiState.update { it.copy(
+            primaryScript = primary,
+            primaryScriptEnabled = primaryEnabled,
+            secondaryScript = secondary,
+            secondaryScriptEnabled = secondaryEnabled,
+            telegramToken = settingsStore.telegramToken(),
+            telegramChatId = settingsStore.telegramChatId(),
             wins = statsPrefs.getInt("wins", 0),
             losses = statsPrefs.getInt("losses", 0),
-            draws = statsPrefs.getInt("draws", 0),
-            minimumConfidence = if (settingsPrefs.contains("minimum_confidence")) settingsPrefs.getInt("minimum_confidence", 70).takeIf { it >= 0 } else 70
         ) }
-        repository.setMinimumConfidence(_uiState.value.minimumConfidence)
+    }
+
+    fun updatePrimaryScript(value: String) { _uiState.update { it.copy(primaryScript = value) } }
+    fun updatePrimaryEnabled(value: Boolean) { _uiState.update { it.copy(primaryScriptEnabled = value) } }
+    fun updateSecondaryScript(value: String) { _uiState.update { it.copy(secondaryScript = value) } }
+    fun updateSecondaryEnabled(value: Boolean) { _uiState.update { it.copy(secondaryScriptEnabled = value) } }
+    fun updateTelegramToken(value: String) { _uiState.update { it.copy(telegramToken = value) } }
+    fun updateTelegramChatId(value: String) { _uiState.update { it.copy(telegramChatId = value) } }
+
+    fun saveSettings() {
+        val state = _uiState.value
+        if (state.primaryScriptEnabled && state.primaryScript.isBlank()) {
+            _uiState.update { it.copy(error = "O Script 1 está ativo, mas o código Lua está vazio.") }
+            return
+        }
+        if (state.secondaryScriptEnabled && state.secondaryScript.isBlank()) {
+            _uiState.update { it.copy(error = "O Script 2 está ativo, mas o código Lua está vazio.") }
+            return
+        }
+        settingsStore.saveScripts(state.primaryScript, state.primaryScriptEnabled, state.secondaryScript, state.secondaryScriptEnabled)
+        settingsStore.saveTelegram(state.telegramToken, state.telegramChatId)
+        repository.configureStrategies(state.primaryScript, state.primaryScriptEnabled, state.secondaryScript, state.secondaryScriptEnabled)
+        _uiState.update {
+            it.copy(
+                telegramStatus = if (state.telegramToken.isBlank() || state.telegramChatId.isBlank())
+                    "Telegram não configurado" else "Configurações salvas; token protegido neste aparelho",
+                error = null
+            )
+        }
+    }
+
+    fun testTelegram() {
+        val state = _uiState.value
+        settingsStore.saveTelegram(state.telegramToken, state.telegramChatId)
+        viewModelScope.launch {
+            _uiState.update { it.copy(telegramStatus = "Testando envio...") }
+            val result = telegramNotifier.send(
+                state.telegramToken, state.telegramChatId,
+                "Candle Mind DEMEX conectado ao Telegram. Alertas M5 e resultados serão enviados aqui."
+            )
+            _uiState.update {
+                it.copy(telegramStatus = result.fold(
+                    { "Telegram conectado e mensagem de teste enviada." },
+                    { error -> "Falha no Telegram: " + (error.message ?: "erro desconhecido") }
+                ))
+            }
+        }
+    }
+
+    private fun sendTelegramSignal(signal: TradingSignal) {
+        val state = _uiState.value
+        if (state.telegramToken.isBlank() || state.telegramChatId.isBlank()) return
+        val direction = if (signal.type == SignalType.BUY) "CALL" else "PUT"
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
+        val entry = signal.entryTime.format(formatter)
+        val expiry = signal.entryTime.plusMinutes(signal.expiryMinutes.toLong()).format(formatter)
+        val message = "SINAL DEMEX M5\nAtivo: " + signal.pair.displayName +
+            "\nDireção: " + direction + "\nEntrada: " + entry +
+            "\nExpiração: " + signal.expiryMinutes + " minutos (até " + expiry + ")" +
+            "\nConfluência: " + signal.confidence + "/100\n" + signal.reason
+        viewModelScope.launch {
+            telegramNotifier.send(state.telegramToken, state.telegramChatId, message).onFailure { error ->
+                _uiState.update { current -> current.copy(telegramStatus = "Falha ao enviar sinal: " + (error.message ?: "erro")) }
+            }
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
@@ -68,29 +158,83 @@ class TradingViewModel @Inject constructor(
         val key = "${signal.pair.name}-${signal.type}-${signal.entryTime}"
         if (!trackedSignals.add(key)) return
         _uiState.update { it.copy(pendingResults = it.pendingResults + 1) }
+
         val job = viewModelScope.launch {
             try {
                 val entryMillis = signal.entryTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                val expiryMillis = entryMillis + signal.expiryMinutes * 60_000L
-                val wait = expiryMillis - System.currentTimeMillis()
-                if (wait > 0) delay(wait)
-                val closingPrice = repository.getCandles(signal.pair).lastOrNull()?.close ?: return@launch
-                val result = when {
-                    closingPrice == signal.price -> "draw"
-                    signal.type == SignalType.BUY && closingPrice > signal.price -> "win"
-                    signal.type == SignalType.SELL && closingPrice < signal.price -> "win"
-                    else -> "loss"
+                val periodMillis = signal.expiryMinutes * 60_000L
+                val expiryMillis = entryMillis + periodMillis
+
+                // Wait for the full digital expiry window to close.
+                while (System.currentTimeMillis() < expiryMillis) {
+                    delay((expiryMillis - System.currentTimeMillis()).coerceAtLeast(1L).coerceAtMost(2_000L))
                 }
-                when (result) {
-                    "win" -> statsPrefs.edit().putInt("wins", _uiState.value.wins + 1).apply()
-                    "loss" -> statsPrefs.edit().putInt("losses", _uiState.value.losses + 1).apply()
-                    else -> statsPrefs.edit().putInt("draws", _uiState.value.draws + 1).apply()
+                // A interface só manda o sinal para o histórico quando sua expiração termina.
+                archiveExpiredSignal(signal)
+
+                // Accept either one M5 candle or the smaller candles that compose
+                // the same M5 interval. This avoids losing results on timestamp
+                // precision differences between Bullx candle feeds.
+                fun expiryCandles() = repository.getCandles(signal.pair)
+                    .filter { it.timestamp >= entryMillis && it.timestamp < expiryMillis }
+                    .sortedBy { it.timestamp }
+
+                var candles = expiryCandles()
+                val resultDeadline = expiryMillis + 90_000L
+                while (candles.isEmpty() && System.currentTimeMillis() <= resultDeadline) {
+                    delay(2_000L)
+                    candles = expiryCandles()
                 }
-                _uiState.update { state -> when (result) {
-                    "win" -> state.copy(wins = state.wins + 1)
-                    "loss" -> state.copy(losses = state.losses + 1)
-                    else -> state.copy(draws = state.draws + 1)
-                } }
+
+                if (candles.isEmpty()) {
+                    BullxDiagnostics.log(
+                        "RESULTADO NÃO APURADO: não chegaram candles do período de entrada/expiração para ${signal.pair.displayName}, entrada=${signal.entryTime}."
+                    )
+                    _uiState.update {
+                        it.copy(error = "Não foi possível confirmar o resultado de ${signal.pair.displayName}: a Bullx não enviou os candles do vencimento.")
+                    }
+                    return@launch
+                }
+
+                val entryPrice = candles.first().open
+                val expiryPrice = candles.last().close
+                // Digital outcome: only a profitable direction is WIN; an unchanged
+                // expiry quote is not a winning trade and is counted as LOSS.
+                val isWin = when (signal.type) {
+                    SignalType.BUY -> expiryPrice > entryPrice
+                    SignalType.SELL -> expiryPrice < entryPrice
+                    SignalType.NONE -> false
+                }
+
+                if (isWin) {
+                    val total = statsPrefs.getInt("wins", 0) + 1
+                    statsPrefs.edit().putInt("wins", total).apply()
+                    _uiState.update { it.copy(wins = total) }
+                } else {
+                    val total = statsPrefs.getInt("losses", 0) + 1
+                    statsPrefs.edit().putInt("losses", total).apply()
+                    _uiState.update { it.copy(losses = total) }
+                }
+                repository.completePendingSignal(signal)
+                val currentWins = statsPrefs.getInt("wins", 0)
+                val currentLosses = statsPrefs.getInt("losses", 0)
+                val settled = currentWins + currentLosses
+                val accuracy = if (settled > 0) currentWins * 100.0 / settled else 0.0
+                val resultText = if (isWin) "WIN" else "LOSS"
+                val direction = if (signal.type == SignalType.BUY) "CALL" else "PUT"
+                val resultMessage = "RESULTADO DEMEX M5\nAtivo: " + signal.pair.displayName +
+                    "\nDireção: " + direction + "\nResultado: " + resultText +
+                    "\nPreço de entrada: " + entryPrice + "\nPreço final: " + expiryPrice +
+                    "\n\nPLACAR GERAL\nWIN: " + currentWins + " | LOSS: " + currentLosses +
+                    "\nAssertividade: " + String.format("%.1f", accuracy) + "%"
+                val telegram = _uiState.value
+                if (telegram.telegramToken.isNotBlank() && telegram.telegramChatId.isNotBlank()) {
+                    telegramNotifier.send(telegram.telegramToken, telegram.telegramChatId, resultMessage)
+                }
+                BullxDiagnostics.log(
+                    "RESULTADO DIGITAL M5: " + signal.pair.displayName + " " + signal.type +
+                        "; entrada=" + entryPrice + "; vencimento=" + expiryPrice + "; resultado=" + resultText + "."
+                )
             } finally {
                 _uiState.update { it.copy(pendingResults = (it.pendingResults - 1).coerceAtLeast(0)) }
                 resultJobs.remove(key)
@@ -98,76 +242,173 @@ class TradingViewModel @Inject constructor(
         }
         resultJobs[key] = job
     }
-    
-    fun setMinimumConfidence(value: Int?) {
-        val normalized = value?.coerceIn(0, 100)
-        settingsPrefs.edit().putInt("minimum_confidence", normalized ?: -1).apply()
-        repository.setMinimumConfidence(normalized)
-        _uiState.update { it.copy(minimumConfidence = normalized) }
+
+    fun connectBullx(email: String, password: String) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    bullxStatus = "Conectando à Bullx...",
+                    error = null,
+                    isBullxConnected = false,
+                    isMonitoring = false
+                )
+            }
+            try {
+                withContext(Dispatchers.IO) {
+                    repository.connectBullx(email.trim(), password)
+                }
+                // A cada nova conexão bem-sucedida, iniciar um placar de sessão zerado.
+                resultJobs.values.toList().forEach { it.cancel() }
+                resultJobs.clear()
+                trackedSignals.clear()
+                statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).apply()
+                _uiState.update {
+                    it.copy(
+                        isBullxConnected = true,
+                        bullxStatus = "Bullx conectada • análise M5 ativa",
+                        openPairs = repository.getOpenPairs(),
+                        closedPairs = repository.getClosedPairs(),
+                        wins = 0,
+                        losses = 0,
+                        pendingResults = 0,
+                        currentSignal = null,
+                        previousSignal = null,
+                        signalHistory = emptyList(),
+                        error = null
+                    )
+                }
+                // Monitoring starts in its own guarded coroutine. A transient
+                // market-feed error must never crash the login screen/process.
+                startMonitoring()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                BullxDiagnostics.log(
+                    "ERRO tratado no ViewModel: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}."
+                )
+                _uiState.update {
+                    it.copy(
+                        isBullxConnected = false,
+                        isMonitoring = false,
+                        bullxStatus = "Falha na conexão",
+                        openPairs = emptyList(),
+                        closedPairs = repository.getClosedPairs(),
+                        error = error.message ?: "Não foi possível conectar à Bullx."
+                    )
+                }
+            }
+        }
     }
 
-    // Toggle pair selection
-    fun togglePairSelection(pair: CurrencyPair) {
-        val currentPairs = _uiState.value.selectedPairs.toMutableSet()
-        
-        if (currentPairs.contains(pair)) {
-            currentPairs.remove(pair)
-            stopMonitoringPair(pair)
-        } else {
-            currentPairs.add(pair)
-        }
-        
-        _uiState.update { it.copy(selectedPairs = currentPairs) }
+    fun disconnectBullx() {
+        stopMonitoring()
+        repository.disconnectBullx()
+        _uiState.update { it.copy(isBullxConnected = false, isMonitoring = false, openPairs = emptyList(), closedPairs = emptyList(), pairStatuses = emptyMap(), bullxStatus = "Desconectado") }
     }
-    
-    // Start monitoring all selected pairs
+
+    // Start monitoring in a guarded ViewModel coroutine.
     @RequiresApi(Build.VERSION_CODES.O)
-    suspend fun startMonitoring() {
-        val pairs = _uiState.value.selectedPairs
-        
-        if (pairs.isEmpty()) {
-            _uiState.update { it.copy(error = "Please select at least one currency pair") }
-            return
-        }
-        
-        _uiState.update { it.copy(isMonitoring = true, error = null) }
-        
-        pairs.forEach { pair ->
-            startMonitoringPair(pair)
+    fun startMonitoring() {
+        monitoringJob?.cancel()
+        monitoringJob = viewModelScope.launch {
+            try {
+                if (!_uiState.value.isBullxConnected) {
+                    _uiState.update {
+                        it.copy(
+                            isMonitoring = false,
+                            error = "Conecte à Bullx antes de iniciar a análise."
+                        )
+                    }
+                    return@launch
+                }
+
+                // Não bloquear a tela se o catálogo ainda não chegou ou se,
+                // neste instante, não houver ativos abertos. O repositório
+                // atualiza o conjunto dinamicamente e ignora ativos sem feed M5.
+                val pairs = repository.getOpenPairs()
+                _uiState.update {
+                    it.copy(
+                        openPairs = pairs,
+                        closedPairs = repository.getClosedPairs(),
+                        isMonitoring = true,
+                        error = null
+                    )
+                }
+                pairs.forEach { pair ->
+                    repository.initializePair(pair)
+                    updatePairStatus(pair, true)
+                }
+                BullxDiagnostics.log("Monitoramento M5 iniciado; ${pairs.size} ativo(s) Digital(is) aberto(s) no primeiro ciclo. A varredura do catálogo Digital continuará em segundo plano.")
+
+                // Keep the screen's open/closed lists synchronized with each
+                // Digital catalog refresh, and initialize newly-opened assets.
+                catalogSyncJob?.cancel()
+                catalogSyncJob = viewModelScope.launch {
+                    val initialized = mutableSetOf<CurrencyPair>()
+                    while (true) {
+                        val currentOpen = repository.getOpenPairs()
+                        val currentClosed = repository.getClosedPairs()
+                        currentOpen.filter { initialized.add(it) }.forEach { pair ->
+                            repository.initializePair(pair)
+                            updatePairStatus(pair, true)
+                            BullxDiagnostics.log("Ativo Digital disponível e adicionado à análise M5: ${pair.displayName}.")
+                        }
+                        _uiState.update { state ->
+                            val statuses = state.pairStatuses.toMutableMap()
+                            currentClosed.forEach { pair ->
+                                statuses[pair]?.let { statuses[pair] = it.copy(isMonitoring = false) }
+                            }
+                            state.copy(
+                                openPairs = currentOpen,
+                                closedPairs = currentClosed,
+                                pairStatuses = statuses
+                            )
+                        }
+                        delay(3_000L)
+                    }
+                }
+
+                repository.monitorOpenPairs()
+                    .catch { error ->
+                        BullxDiagnostics.log(
+                            "ERRO tratado no monitoramento: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}."
+                        )
+                        _uiState.update {
+                            it.copy(
+                                isMonitoring = false,
+                                error = "A análise foi pausada: ${error.message ?: "falha no feed Bullx"}"
+                            )
+                        }
+                    }
+                    .collect { signal -> handleNewSignal(signal) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                BullxDiagnostics.log(
+                    "ERRO ao iniciar monitoramento: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}."
+                )
+                _uiState.update {
+                    it.copy(
+                        isMonitoring = false,
+                        error = "Não foi possível iniciar a análise: ${error.message ?: "erro inesperado"}"
+                    )
+                }
+            }
         }
     }
-    
+
     // Stop monitoring all pairs
     fun stopMonitoring() {
-        monitoringJobs.values.forEach { it.cancel() }
-        monitoringJobs.clear()
-        _uiState.update { it.copy(isMonitoring = false) }
-    }
-    
-    @RequiresApi(Build.VERSION_CODES.O)
-    private suspend fun startMonitoringPair(pair: CurrencyPair) {
-        if (monitoringJobs.containsKey(pair)) return
-        
-        repository.initializePair(pair)
-        
-        val job = viewModelScope.launch {
-            repository.monitorPair(pair)
-                .catch { e ->
-                    _uiState.update { it.copy(error = "Error monitoring $pair: ${e.message}") }
-                }
-                .collect { signal ->
-                    handleNewSignal(signal)
-                }
+        monitoringJob?.cancel()
+        monitoringJob = null
+        catalogSyncJob?.cancel()
+        catalogSyncJob = null
+        _uiState.update { state ->
+            state.copy(
+                isMonitoring = false,
+                pairStatuses = state.pairStatuses.mapValues { (_, status) -> status.copy(isMonitoring = false) }
+            )
         }
-        
-        monitoringJobs[pair] = job
-        updatePairStatus(pair, true)
-    }
-    
-    private fun stopMonitoringPair(pair: CurrencyPair) {
-        monitoringJobs[pair]?.cancel()
-        monitoringJobs.remove(pair)
-        updatePairStatus(pair, false)
     }
     
     private fun updatePairStatus(pair: CurrencyPair, isMonitoring: Boolean) {
@@ -190,27 +431,56 @@ class TradingViewModel @Inject constructor(
 
     @RequiresApi(Build.VERSION_CODES.O)
     private fun handleNewSignal(signal: TradingSignal) {
-        _uiState.update {
-            val newStatuses = it.pairStatuses.toMutableMap()
+        val validSignal = signal.type != SignalType.NONE && signal.isValid()
+        _uiState.update { state ->
+            val newStatuses = state.pairStatuses.toMutableMap()
             val old = newStatuses[signal.pair] ?: PairStatus(signal.pair)
             newStatuses[signal.pair] = old.copy(
                 lastCandle = repository.getCandles(signal.pair).lastOrNull(),
                 lastIndicators = repository.getLatestIndicators(signal.pair),
                 lastSignal = signal
             )
-            it.copy(
-                pairStatuses = newStatuses,
-                currentSignal = signal.takeIf { it.type != SignalType.NONE && it.isValid() }
-            )
+            if (validSignal) {
+                // O sinal que estava à direita passa para a esquerda; o novo ocupa a direita.
+                state.copy(
+                    pairStatuses = newStatuses,
+                    previousSignal = state.currentSignal ?: state.previousSignal,
+                    currentSignal = signal
+                )
+            } else {
+                state.copy(pairStatuses = newStatuses)
+            }
         }
-        addToHistory(signal)
-        if (signal.type != SignalType.NONE && signal.isValid()) trackSignalResult(signal)
+        if (validSignal) {
+            sendTelegramSignal(signal)
+            trackSignalResult(signal)
+        }
     }
-    
-    private fun addToHistory(signal: TradingSignal) {
-        _uiState.update {
-            val history = (listOf(signal) + it.signalHistory).take(maxSignalHistory)
-            it.copy(signalHistory = history)
+
+    private fun archiveExpiredSignal(signal: TradingSignal) {
+        val key = "${signal.pair.name}-${signal.type}-${signal.entryTime}"
+        _uiState.update { state ->
+            val history = if (state.signalHistory.any {
+                    "${it.pair.name}-${it.type}-${it.entryTime}" == key
+                }) state.signalHistory else (listOf(signal) + state.signalHistory).take(maxSignalHistory)
+
+            when {
+                state.previousSignal?.let {
+                    "${it.pair.name}-${it.type}-${it.entryTime}" == key
+                } == true -> state.copy(
+                    previousSignal = state.currentSignal,
+                    currentSignal = null,
+                    signalHistory = history
+                )
+                state.currentSignal?.let {
+                    "${it.pair.name}-${it.type}-${it.entryTime}" == key
+                } == true -> state.copy(
+                    currentSignal = state.previousSignal,
+                    previousSignal = null,
+                    signalHistory = history
+                )
+                else -> state.copy(signalHistory = history)
+            }
         }
     }
     

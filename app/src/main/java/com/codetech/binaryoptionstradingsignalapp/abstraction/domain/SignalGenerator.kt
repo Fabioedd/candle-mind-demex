@@ -25,8 +25,8 @@ class SignalGenerator(
 
         // Hard safety checks only. Trend strength and momentum are scored below rather
         // than being stacked as mandatory gates (the old logic filtered almost everything).
-        if (!candle.hasGoodQuality() || indicators.rsi !in 20.0..80.0 || indicators.adx < 15.0) {
-            return noSignal(pair, candle, indicators, condition, "Qualidade da vela, RSI extremo ou ADX fraco")
+        if (!candle.hasGoodQuality() || indicators.rsi !in 20.0..80.0 || indicators.adx < 32.0) {
+            return noSignal(pair, candle, indicators, condition, "Qualidade da vela, RSI extremo ou ADX14 abaixo de 32")
         }
 
         val buyTrend = indicators.ema50 > indicators.ema200 && candle.close > indicators.ema200
@@ -102,10 +102,10 @@ class SignalGenerator(
             indicators.rsi in 35.0..75.0 -> 10
             else -> 5
         }
+        // ADX >= 32 is already a mandatory gate; reward stronger trends here.
         score += when {
-            indicators.adx >= 25 -> 15
-            indicators.adx >= 18 -> 10
-            indicators.adx >= 15 -> 7
+            indicators.adx >= 40 -> 15
+            indicators.adx >= 32 -> 12
             else -> 0
         }
         if (candle.hasGoodQuality()) score += 10

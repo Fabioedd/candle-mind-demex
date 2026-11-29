@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,9 +17,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,6 +33,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -42,9 +47,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import com.codetech.binaryoptionstradingsignalapp.presentation.viewmodel.TradingViewModel
 import kotlinx.coroutines.delay
@@ -58,16 +66,10 @@ fun MainScreen(
     viewModel: TradingViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    var showHistorySheet by remember { mutableStateOf(false) }
-
-    // Keep the main alert highlighted until its scheduled M5 entry time.
-    // Afterwards it remains available in the compact recent-signals list.
-    LaunchedEffect(uiState.currentSignal) {
-        val activeSignal = uiState.currentSignal ?: return@LaunchedEffect
-        val entryMillis = activeSignal.entryTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        while (System.currentTimeMillis() < entryMillis) delay(500L)
-        viewModel.dismissSignal()
-    }
+    val connectionLogs by BullxDiagnostics.lines.collectAsState()
+    val clipboardManager = LocalClipboardManager.current
+    var bullxEmail by remember { mutableStateOf("") }
+    var bullxPassword by remember { mutableStateOf("") }
 
     Scaffold(
         topBar = {
@@ -82,15 +84,6 @@ fun MainScreen(
                     containerColor = MaterialTheme.colorScheme.primary,
                     titleContentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                actions = {
-                    IconButton(onClick = { showHistorySheet = true }) {
-                        Icon(
-                            Icons.Default.History,
-                            contentDescription = "Histórico",
-                            tint = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-                }
             )
         }
     ) { padding ->
@@ -98,11 +91,12 @@ fun MainScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            // Keep the simulator disclaimer visible without taking over the screen.
             Text(
-                text = "MODO DE TESTE — DADOS SIMULADOS; SEM CONEXÃO COM A BULLEX",
+                text = if (uiState.isBullxConnected) "BULLX CONECTADA — RECEBENDO DADOS DO MERCADO"
+                    else "BULLX DESCONECTADA — CONECTE PARA RECEBER PREÇOS REAIS",
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.errorContainer)
@@ -112,64 +106,102 @@ fun MainScreen(
                 fontWeight = FontWeight.Bold
             )
 
+            ScriptTelegramSettings(
+                primaryScript = uiState.primaryScript,
+                primaryEnabled = uiState.primaryScriptEnabled,
+                secondaryScript = uiState.secondaryScript,
+                secondaryEnabled = uiState.secondaryScriptEnabled,
+                telegramToken = uiState.telegramToken,
+                telegramChatId = uiState.telegramChatId,
+                telegramStatus = uiState.telegramStatus,
+                onPrimaryScriptChange = viewModel::updatePrimaryScript,
+                onPrimaryEnabledChange = viewModel::updatePrimaryEnabled,
+                onSecondaryScriptChange = viewModel::updateSecondaryScript,
+                onSecondaryEnabledChange = viewModel::updateSecondaryEnabled,
+                onTelegramTokenChange = viewModel::updateTelegramToken,
+                onTelegramChatIdChange = viewModel::updateTelegramChatId,
+                onSave = { viewModel.saveSettings() },
+                onTestTelegram = { viewModel.testTelegram() }
+            )
+
             if (!uiState.isMonitoring) {
-                // Setup screen: choose confidence and assets before starting.
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                // No asset picker or confidence threshold: Bullx catalog and strategy decide automatically.
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    Text("CONFIANÇA MÍNIMA", fontWeight = FontWeight.Bold)
-                    Text(
-                        text = uiState.minimumConfidence?.let {
-                            "Filtro ativo: somente sinais com $it% ou mais"
-                        } ?: "Filtro desativado: aceita qualquer pontuação técnica",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf("Desativado", "60%", "70%", "80%").forEach { option ->
-                            val value = when (option) {
-                                "Desativado" -> null
-                                "60%" -> 60
-                                "70%" -> 70
-                                else -> 80
-                            }
-                            val selected = uiState.minimumConfidence == value
+                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text("CONEXÃO COM A BULLX", fontWeight = FontWeight.Bold)
+                        Text(uiState.bullxStatus, style = MaterialTheme.typography.bodySmall)
+                        if (!uiState.isBullxConnected) {
+                            OutlinedTextField(
+                                value = bullxEmail,
+                                onValueChange = { bullxEmail = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("E-mail da Bullx") },
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = bullxPassword,
+                                onValueChange = { bullxPassword = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Senha da Bullx") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true
+                            )
                             Button(
-                                onClick = { viewModel.setMinimumConfidence(value) },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                    horizontal = 2.dp,
-                                    vertical = 8.dp
-                                ),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            ) {
-                                Text(option, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                onClick = { viewModel.connectBullx(bullxEmail, bullxPassword) },
+                                enabled = bullxEmail.isNotBlank() && bullxPassword.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("CONECTAR E ANALISAR ATIVOS ABERTOS") }
+                        } else {
+                            Text("A conexão está ativa para leitura de preços. Nenhuma operação será enviada.")
+                            Button(onClick = { viewModel.disconnectBullx() }, modifier = Modifier.fillMaxWidth()) {
+                                Text("DESCONECTAR")
                             }
                         }
                     }
                 }
 
-                PairSelectionSection(
-                    selectedPairs = uiState.selectedPairs,
-                    onPairToggle = { viewModel.togglePairSelection(it) },
-                    isMonitoring = false
-                )
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("LOG DA CONEXÃO", fontWeight = FontWeight.Bold)
+                            Button(
+                                onClick = {
+                                    clipboardManager.setText(AnnotatedString(BullxDiagnostics.exportText()))
+                                },
+                                enabled = connectionLogs.isNotEmpty()
+                            ) { Text("COPIAR LOG") }
+                        }
+                        Text(
+                            text = if (connectionLogs.isEmpty()) "O registro aparecerá aqui quando você apertar CONECTAR."
+                                else connectionLogs.takeLast(35).joinToString("\\n"),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(rememberScrollState()),
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            "O log oculta senha, e-mail, cookies e dados de sessão.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
 
                 ControlButtons(
                     isMonitoring = false,
                     onStartMonitoring = { viewModel.startMonitoring() },
                     onStopMonitoring = { viewModel.stopMonitoring() },
-                    selectedPairsCount = uiState.selectedPairs.size
+                    selectedPairsCount = uiState.openPairs.size
                 )
             } else {
                 // Clean monitoring screen: scoreboard, one highlighted signal and compact history.
@@ -187,39 +219,55 @@ fun MainScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "${uiState.selectedPairs.size} ativo(s) selecionado(s) • M5",
+                            "${uiState.openPairs.size} ativo(s) aberto(s) em análise • ${uiState.closedPairs.size} fechado(s) • M5",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Text(
-                        "● ONLINE",
-                        color = MaterialTheme.colorScheme.primary,
+                        if (uiState.isBullxConnected) "● BULLX ONLINE" else "● OFFLINE",
+                        color = if (uiState.isBullxConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
-                ScoreboardCard(
-                    wins = uiState.wins,
-                    losses = uiState.losses,
-                    draws = uiState.draws,
-                    pendingResults = uiState.pendingResults
+                Text(
+                    "ABERTOS: " + uiState.openPairs.joinToString(", ") { it.displayName },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 2
+                )
+                Text(
+                    "FECHADOS/SUSPENSOS: " + uiState.closedPairs.joinToString(", ") { it.displayName }.ifBlank { "nenhum" },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
                 )
 
-                AnimatedVisibility(
-                    visible = uiState.currentSignal != null,
-                    enter = slideInVertically() + fadeIn(),
-                    exit = slideOutVertically() + fadeOut()
-                ) {
-                    uiState.currentSignal?.let { signal ->
-                        SignalAlertCard(
-                            signal = signal,
-                            onDismiss = { viewModel.dismissSignal() }
-                        )
+
+                // Dois sinais do mesmo tamanho: o anterior à esquerda e o mais novo à direita.
+                if (uiState.previousSignal != null || uiState.currentSignal != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopStart) {
+                            uiState.previousSignal?.let { signal ->
+                                SignalAlertCard(signal = signal)
+                            }
+                        }
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopEnd) {
+                            uiState.currentSignal?.let { signal ->
+                                SignalAlertCard(signal = signal)
+                            }
+                        }
                     }
                 }
 
-                if (uiState.currentSignal == null) {
+                if (uiState.currentSignal == null && uiState.previousSignal == null) {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -241,7 +289,7 @@ fun MainScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                "O sistema está analisando os ativos selecionados. O próximo sinal confirmado aparecerá aqui.",
+                                "O sistema está analisando automaticamente todos os ativos que a Bullx informou como abertos. O próximo sinal confirmado aparecerá aqui.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -249,18 +297,15 @@ fun MainScreen(
                     }
                 }
 
-                val previousSignals = uiState.signalHistory
-                    .filter { it.type != SignalType.NONE && it != uiState.currentSignal }
-                    .take(4)
-                if (previousSignals.isNotEmpty()) {
+                if (uiState.signalHistory.isNotEmpty()) {
                     Text(
-                        "SINAIS ANTERIORES",
-                        modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp),
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelLarge
+                        "HISTÓRICO DE SINAIS EXPIRADOS",
+                        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
                     )
-                    previousSignals.forEach { signal ->
-                        CompactSignalCard(signal)
+                    uiState.signalHistory.forEach { expiredSignal ->
+                        HistorySignalCard(signal = expiredSignal)
                     }
                 }
 
@@ -279,17 +324,11 @@ fun MainScreen(
                     isMonitoring = true,
                     onStartMonitoring = { viewModel.startMonitoring() },
                     onStopMonitoring = { viewModel.stopMonitoring() },
-                    selectedPairsCount = uiState.selectedPairs.size
+                    selectedPairsCount = uiState.openPairs.size
                 )
             }
 
             if (!uiState.isMonitoring) {
-                ScoreboardCard(
-                    wins = uiState.wins,
-                    losses = uiState.losses,
-                    draws = uiState.draws,
-                    pendingResults = uiState.pendingResults
-                )
                 uiState.error?.let { error ->
                     ErrorBanner(
                         message = error,
@@ -299,87 +338,6 @@ fun MainScreen(
             }
         }
 
-        if (showHistorySheet) {
-            HistoryBottomSheet(
-                signals = uiState.signalHistory,
-                onDismiss = { showHistorySheet = false },
-                onClearHistory = { viewModel.clearHistory() }
-            )
-        }
-    }
-}
-
-@Composable
-private fun ScoreboardCard(
-    wins: Int,
-    losses: Int,
-    draws: Int,
-    pendingResults: Int
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp)
-        ) {
-            Text("PLACAR SIMULADO", fontWeight = FontWeight.Bold)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("WIN: $wins", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                Text("LOSS: $losses", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
-                Text("DRAW: $draws")
-            }
-            val settled = wins + losses
-            val accuracy = if (settled > 0) wins * 100.0 / settled else 0.0
-            Text("Taxa de acerto simulada: ${String.format("%.1f", accuracy)}%")
-            Text("Sinais aguardando resultado: $pendingResults")
-        }
-    }
-}
-
-@Composable
-private fun CompactSignalCard(signal: TradingSignal) {
-    val isBuy = signal.type == SignalType.BUY
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 3.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isBuy) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.errorContainer
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    "${if (isBuy) "COMPRA" else "VENDA"} • ${signal.pair.displayName}",
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "Entrada ${signal.entryTime.format(DateTimeFormatter.ofPattern("HH:mm"))} • M${signal.expiryMinutes}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Text(
-                "${signal.confidence}/100",
-                fontWeight = FontWeight.Bold
-            )
-        }
     }
 }
 

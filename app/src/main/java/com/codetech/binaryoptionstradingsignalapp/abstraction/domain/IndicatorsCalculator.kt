@@ -35,35 +35,67 @@ class IndicatorsCalculator {
         return 100.0 - (100.0 / (1.0 + rs))
     }
 
+    /**
+     * ADX using the classic Wilder method:
+     * - Wilder-smoothed True Range and directional movement
+     * - DX calculated for each candle
+     * - ADX seeded with the first period DX values and Wilder-smoothed afterwards
+     */
     fun calculateADX(candles: List<Candle>, period: Int = 14): Double {
-        if (candles.size < period + 1) return 0.0
-        val trList = mutableListOf<Double>()
-        val plusDMList = mutableListOf<Double>()
-        val minusDMList = mutableListOf<Double>()
+        if (period <= 0 || candles.size < (period * 2) + 1) return 0.0
+
+        val trueRanges = mutableListOf<Double>()
+        val plusDM = mutableListOf<Double>()
+        val minusDM = mutableListOf<Double>()
+
         for (i in 1 until candles.size) {
             val current = candles[i]
             val previous = candles[i - 1]
-            trList += max(current.high - current.low,
-                max(abs(current.high - previous.close), abs(current.low - previous.close)))
-            val highDiff = current.high - previous.high
-            val lowDiff = previous.low - current.low
-            plusDMList += if (highDiff > lowDiff && highDiff > 0) highDiff else 0.0
-            minusDMList += if (lowDiff > highDiff && lowDiff > 0) lowDiff else 0.0
+            val upMove = current.high - previous.high
+            val downMove = previous.low - current.low
+
+            trueRanges += max(
+                current.high - current.low,
+                max(abs(current.high - previous.close), abs(current.low - previous.close))
+            )
+            plusDM += if (upMove > downMove && upMove > 0.0) upMove else 0.0
+            minusDM += if (downMove > upMove && downMove > 0.0) downMove else 0.0
         }
-        if (trList.size < period) return 0.0
-        var smoothTr = trList.take(period).average()
-        var smoothPlus = plusDMList.take(period).average()
-        var smoothMinus = minusDMList.take(period).average()
-        for (i in period until trList.size) {
-            smoothTr = (smoothTr * (period - 1) + trList[i]) / period
-            smoothPlus = (smoothPlus * (period - 1) + plusDMList[i]) / period
-            smoothMinus = (smoothMinus * (period - 1) + minusDMList[i]) / period
+
+        if (trueRanges.size < period * 2) return 0.0
+
+        var smoothedTR = trueRanges.take(period).sum()
+        var smoothedPlusDM = plusDM.take(period).sum()
+        var smoothedMinusDM = minusDM.take(period).sum()
+        val dxValues = mutableListOf<Double>()
+
+        fun appendCurrentDX() {
+            if (smoothedTR <= 0.0) {
+                dxValues += 0.0
+            } else {
+                val plusDI = 100.0 * smoothedPlusDM / smoothedTR
+                val minusDI = 100.0 * smoothedMinusDM / smoothedTR
+                val diSum = plusDI + minusDI
+                dxValues += if (diSum > 0.0) 100.0 * abs(plusDI - minusDI) / diSum else 0.0
+            }
         }
-        if (smoothTr == 0.0) return 0.0
-        val plusDI = smoothPlus / smoothTr * 100.0
-        val minusDI = smoothMinus / smoothTr * 100.0
-        val sum = plusDI + minusDI
-        return if (sum > 0.0) abs(plusDI - minusDI) / sum * 100.0 else 0.0
+
+        // First DX comes directly from the initial 14-period Wilder sums.
+        appendCurrentDX()
+        for (i in period until trueRanges.size) {
+            smoothedTR = smoothedTR - (smoothedTR / period) + trueRanges[i]
+            smoothedPlusDM = smoothedPlusDM - (smoothedPlusDM / period) + plusDM[i]
+            smoothedMinusDM = smoothedMinusDM - (smoothedMinusDM / period) + minusDM[i]
+            appendCurrentDX()
+        }
+
+        if (dxValues.size < period) return 0.0
+
+        var adx = dxValues.take(period).average()
+        for (i in period until dxValues.size) {
+            adx = ((adx * (period - 1)) + dxValues[i]) / period
+        }
+        return adx.coerceIn(0.0, 100.0)
     }
 
     fun calculateEMASlope(ema: List<Double>): Double {

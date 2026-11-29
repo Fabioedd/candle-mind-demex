@@ -1,0 +1,32 @@
+package com.codetech.binaryoptionstradingsignalapp.abstraction.service
+
+import android.content.Context
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
+
+class AppSettingsStore(context: Context) {
+    private val app = context.applicationContext
+    private val scripts = app.getSharedPreferences("demex_lua_scripts", Context.MODE_PRIVATE)
+    private val secrets by lazy {
+        val key = MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+        EncryptedSharedPreferences.create(
+            app, "demex_telegram_secure", key,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+    fun loadPrimaryScript(): String = scripts.getString("primary_script", null) ?: LuaStrategyEngine.DEFAULT_SCRIPT
+    fun loadSecondaryScript(): String = scripts.getString("secondary_script", "") ?: ""
+    fun isPrimaryEnabled(): Boolean = scripts.getBoolean("primary_enabled", true)
+    fun isSecondaryEnabled(): Boolean = scripts.getBoolean("secondary_enabled", false)
+    fun saveScripts(primary: String, primaryEnabled: Boolean, secondary: String, secondaryEnabled: Boolean) {
+        scripts.edit().putString("primary_script", primary).putBoolean("primary_enabled", primaryEnabled)
+            .putString("secondary_script", secondary).putBoolean("secondary_enabled", secondaryEnabled).apply()
+    }
+    fun telegramToken(): String = secrets.getString("bot_token", "") ?: ""
+    fun telegramChatId(): String = secrets.getString("chat_id", "") ?: ""
+    fun saveTelegram(token: String, chatId: String) {
+        secrets.edit().putString("bot_token", token.trim()).putString("chat_id", chatId.trim()).apply()
+    }
+}
