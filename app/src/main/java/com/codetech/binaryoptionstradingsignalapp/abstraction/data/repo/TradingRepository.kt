@@ -7,6 +7,9 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TechnicalIndicators
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.SignalGenerator
+import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
+import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.MarketCondition
+import java.time.LocalDateTime
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AlphaVantageService
@@ -25,7 +28,8 @@ import javax.inject.Singleton
 class TradingRepository @Inject constructor(
     private val apiService: AlphaVantageService,
     private val simulator: MarketDataSimulator,
-    private val signalGenerator: SignalGenerator
+    private val signalGenerator: SignalGenerator,
+    private val luaStrategyEngine: LuaStrategyEngine
 ) {
     private val candleHistory = mutableMapOf<CurrencyPair, MutableList<Candle>>()
     @Volatile private var openPairs: List<CurrencyPair> = emptyList()
@@ -42,6 +46,20 @@ class TradingRepository @Inject constructor(
         if (bullxConnected) bullxClient?.refreshDigitalCatalog()
     }
     @Volatile private var lastGlobalSignalBucket: Long? = null
+    @Volatile private var signalPending: Boolean = false
+    @Volatile private var primaryScript: String = LuaStrategyEngine.DEFAULT_SCRIPT
+    @Volatile private var primaryScriptEnabled: Boolean = true
+    @Volatile private var secondaryScript: String = ""
+    @Volatile private var secondaryScriptEnabled: Boolean = false
+
+    fun configureStrategies(primary: String, primaryEnabled: Boolean, secondary: String, secondaryEnabled: Boolean) {
+        primaryScript = primary
+        primaryScriptEnabled = primaryEnabled
+        secondaryScript = secondary
+        secondaryScriptEnabled = secondaryEnabled
+    }
+
+    fun completePendingSignal() { signalPending = false }
     private val maxHistorySize = 300
     @Volatile private var bullxClient: BullxReadOnlyClient? = null
     @Volatile private var bullxConnected = false
@@ -130,6 +148,7 @@ class TradingRepository @Inject constructor(
         bullxStatus = BullxReadOnlyClient.Status.DISCONNECTED
         candleHistory.clear()
         lastGlobalSignalBucket = null
+        signalPending = false
         openPairs = emptyList()
         closedPairs = emptyList()
         pairByAssetCode = emptyMap()
@@ -176,7 +195,7 @@ class TradingRepository @Inject constructor(
 
                 // Scan only during the final 40 seconds of the M5 candle. Do not publish until
                 // all open assets have been compared for the same scan.
-                if (millisToClose in 1L..40_000L && lastGlobalSignalBucket != currentBucket) {
+                if (!signalPending && millisToClose in 1L..40_000L && lastGlobalSignalBucket != currentBucket) {
                     val availablePairs = openPairs.filter { pair -> hasFreshLiveFeed(pair, now) }
                     val withoutFreshFeed = openPairs.size - availablePairs.size
                     val insufficientHistory = mutableListOf<String>()
@@ -192,19 +211,36 @@ class TradingRepository @Inject constructor(
                             null
                         } else {
                             evaluated++
-                            val evaluation = signalGenerator.generateSignal(pair, history)
-                            when {
-                                evaluation == null -> {
-                                    rejectionReasons["indicadores indisponíveis"] =
-                                        (rejectionReasons["indicadores indisponíveis"] ?: 0) + 1
-                                    null
+                            runCatching {
+                                val decision = luaStrategyEngine.combine(
+                                    history, primaryScript, primaryScriptEnabled,
+                                    secondaryScript, secondaryScriptEnabled
+                                ) ?: return@runCatching null
+                                val indicators = signalGenerator.calculator.calculateIndicators(history)
+                                    ?: return@runCatching null
+                                val candle = history.last()
+                                val recent = history.takeLast(10)
+                                val avgBody = recent.map { it.body }.average()
+                                val avgRange = recent.map { it.totalRange }.average()
+                                val condition = when {
+                                    indicators.rsi > 80 || indicators.rsi < 20 -> MarketCondition.EXTREME
+                                    indicators.adx < 18 -> MarketCondition.RANGING
+                                    avgRange > 0 && avgBody / avgRange < 0.3 -> MarketCondition.CHOPPY
+                                    indicators.adx > 25 -> MarketCondition.TRENDING
+                                    else -> MarketCondition.RANGING
                                 }
-                                evaluation.type != SignalType.NONE -> evaluation
-                                else -> {
-                                    val reason = evaluation.reason.ifBlank { "motivo não informado" }
-                                    rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
-                                    null
-                                }
+                                val nowLocal = LocalDateTime.now()
+                                val nextMinute = ((nowLocal.minute / 5) + 1) * 5
+                                val entry = nowLocal.withSecond(0).withNano(0).withMinute(0).plusMinutes(nextMinute.toLong())
+                                TradingSignal(
+                                    pair = pair, type = decision.type, confidence = decision.confidence,
+                                    price = candle.close, timestamp = nowLocal, indicators = indicators,
+                                    marketCondition = condition, reason = decision.reason,
+                                    expiryMinutes = 5, entryTime = entry
+                                )
+                            }.getOrElse { error ->
+                                BullxDiagnostics.log("Falha no script Lua de " + pair.displayName + ": " + (error.message ?: error.javaClass.simpleName))
+                                null
                             }
                         }
                     }
@@ -216,6 +252,7 @@ class TradingRepository @Inject constructor(
 
                     val bestSignal = candidates.maxByOrNull { it.confidence }
                     if (bestSignal != null) {
+                        signalPending = true
                         lastGlobalSignalBucket = currentBucket
                         Log.i(
                             tag,
