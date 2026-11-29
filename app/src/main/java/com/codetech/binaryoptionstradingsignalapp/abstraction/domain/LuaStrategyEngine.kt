@@ -111,7 +111,7 @@ return M
             item.set("high", LuaValue.valueOf(candle.high))
             item.set("low", LuaValue.valueOf(candle.low))
             item.set("close", LuaValue.valueOf(candle.close))
-            item.set("timestamp", LuaValue.valueOf(candle.timestamp))
+            item.set("timestamp", LuaValue.valueOf(candle.timestamp.toDouble()))
             candleTable.set(index + 1, item)
         }
         val returned = globals.load(script, "demex-strategy").call()
