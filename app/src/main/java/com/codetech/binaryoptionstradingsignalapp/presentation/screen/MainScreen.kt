@@ -256,12 +256,12 @@ retirar sumiço automático    Scaffold(
                     ) {
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopStart) {
                             uiState.previousSignal?.let { signal ->
-                                SignalAlertCard(signal = signal, onDismiss = {})
+                                SignalAlertCard(signal = signal)
                             }
                         }
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopEnd) {
                             uiState.currentSignal?.let { signal ->
-                                SignalAlertCard(signal = signal, onDismiss = {})
+                                SignalAlertCard(signal = signal)
                             }
                         }
                     }
