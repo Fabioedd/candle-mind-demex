@@ -47,6 +47,7 @@ class TradingRepository @Inject constructor(
     }
     @Volatile private var lastGlobalSignalBucket: Long? = null
     @Volatile private var signalPending: Boolean = false
+    @Volatile private var pendingSignalKey: String? = null
     @Volatile private var primaryScript: String = LuaStrategyEngine.DEFAULT_SCRIPT
     @Volatile private var primaryScriptEnabled: Boolean = true
     @Volatile private var secondaryScript: String = ""
@@ -59,7 +60,13 @@ class TradingRepository @Inject constructor(
         secondaryScriptEnabled = secondaryEnabled
     }
 
-    fun completePendingSignal() { signalPending = false }
+    fun completePendingSignal(signal: TradingSignal) {
+        val key = "${signal.pair.name}|${signal.type}|${signal.entryTime}"
+        if (pendingSignalKey == key) {
+            pendingSignalKey = null
+            signalPending = false
+        }
+    }
     private val maxHistorySize = 300
     @Volatile private var bullxClient: BullxReadOnlyClient? = null
     @Volatile private var bullxConnected = false
@@ -149,6 +156,7 @@ class TradingRepository @Inject constructor(
         candleHistory.clear()
         lastGlobalSignalBucket = null
         signalPending = false
+        pendingSignalKey = null
         openPairs = emptyList()
         closedPairs = emptyList()
         pairByAssetCode = emptyMap()
@@ -253,6 +261,7 @@ class TradingRepository @Inject constructor(
                     val bestSignal = candidates.maxByOrNull { it.confidence }
                     if (bestSignal != null) {
                         signalPending = true
+                        pendingSignalKey = "${bestSignal.pair.name}|${bestSignal.type}|${bestSignal.entryTime}"
                         lastGlobalSignalBucket = currentBucket
                         Log.i(
                             tag,
