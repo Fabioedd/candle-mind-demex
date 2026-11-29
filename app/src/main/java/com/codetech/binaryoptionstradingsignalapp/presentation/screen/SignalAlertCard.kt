@@ -22,13 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.TrendingDown
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -55,7 +53,6 @@ import java.time.ZoneId
 @Composable
 fun SignalAlertCard(
     signal: TradingSignal,
-    onDismiss: () -> Unit
 ) {
     var clockMillis by remember(signal.entryTime) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(signal.timestamp, signal.type) {
@@ -138,14 +135,7 @@ fun SignalAlertCard(
                             color = Color.White
                         )
                     }
-                    
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "Dismiss",
-                            tint = Color.White
-                        )
-                    }
+
                 }
                 
                 Spacer(modifier = Modifier.height(16.dp))
