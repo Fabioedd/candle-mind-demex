@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -52,7 +51,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import com.codetech.binaryoptionstradingsignalapp.presentation.viewmodel.TradingViewModel
@@ -69,7 +67,6 @@ fun MainScreen(
     val uiState by viewModel.uiState.collectAsState()
     val connectionLogs by BullxDiagnostics.lines.collectAsState()
     val clipboardManager = LocalClipboardManager.current
-    var showHistorySheet by remember { mutableStateOf(false) }
     var bullxEmail by remember { mutableStateOf("") }
     var bullxPassword by remember { mutableStateOf("") }
 
@@ -95,15 +92,6 @@ fun MainScreen(
                     containerColor = MaterialTheme.colorScheme.primary,
                     titleContentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                actions = {
-                    IconButton(onClick = { showHistorySheet = true }) {
-                        Icon(
-                            Icons.Default.History,
-                            contentDescription = "Histórico",
-                            tint = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-                }
             )
         }
     ) { padding ->
@@ -124,6 +112,24 @@ fun MainScreen(
                 color = MaterialTheme.colorScheme.onErrorContainer,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold
+            )
+
+            ScriptTelegramSettings(
+                primaryScript = uiState.primaryScript,
+                primaryEnabled = uiState.primaryScriptEnabled,
+                secondaryScript = uiState.secondaryScript,
+                secondaryEnabled = uiState.secondaryScriptEnabled,
+                telegramToken = uiState.telegramToken,
+                telegramChatId = uiState.telegramChatId,
+                telegramStatus = uiState.telegramStatus,
+                onPrimaryScriptChange = viewModel::updatePrimaryScript,
+                onPrimaryEnabledChange = viewModel::updatePrimaryEnabled,
+                onSecondaryScriptChange = viewModel::updateSecondaryScript,
+                onSecondaryEnabledChange = viewModel::updateSecondaryEnabled,
+                onTelegramTokenChange = viewModel::updateTelegramToken,
+                onTelegramChatIdChange = viewModel::updateTelegramChatId,
+                onSave = { viewModel.saveSettings() },
+                onTestTelegram = { viewModel.testTelegram() }
             )
 
             if (!uiState.isMonitoring) {
@@ -248,11 +254,6 @@ fun MainScreen(
                     maxLines = 2
                 )
 
-                ScoreboardCard(
-                    wins = uiState.wins,
-                    losses = uiState.losses,
-                    pendingResults = uiState.pendingResults
-                )
 
                 AnimatedVisibility(
                     visible = uiState.currentSignal != null,
@@ -297,21 +298,6 @@ fun MainScreen(
                     }
                 }
 
-                val previousSignals = uiState.signalHistory
-                    .filter { it.type != SignalType.NONE && it != uiState.currentSignal }
-                    .take(4)
-                if (previousSignals.isNotEmpty()) {
-                    Text(
-                        "SINAIS ANTERIORES",
-                        modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp),
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    previousSignals.forEach { signal ->
-                        CompactSignalCard(signal)
-                    }
-                }
-
                 uiState.error?.let { error ->
                     ErrorBanner(
                         message = error,
@@ -332,11 +318,6 @@ fun MainScreen(
             }
 
             if (!uiState.isMonitoring) {
-                ScoreboardCard(
-                    wins = uiState.wins,
-                    losses = uiState.losses,
-                    pendingResults = uiState.pendingResults
-                )
                 uiState.error?.let { error ->
                     ErrorBanner(
                         message = error,
@@ -346,85 +327,6 @@ fun MainScreen(
             }
         }
 
-        if (showHistorySheet) {
-            HistoryBottomSheet(
-                signals = uiState.signalHistory,
-                onDismiss = { showHistorySheet = false },
-                onClearHistory = { viewModel.clearHistory() }
-            )
-        }
-    }
-}
-
-@Composable
-private fun ScoreboardCard(
-    wins: Int,
-    losses: Int,
-    pendingResults: Int
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp)
-        ) {
-            Text("PLACAR BULLX • M5", fontWeight = FontWeight.Bold)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("WIN: $wins", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                Text("LOSS: $losses", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
-            }
-            val settled = wins + losses
-            val accuracy = if (settled > 0) wins * 100.0 / settled else 0.0
-            Text("Taxa de acerto: ${String.format("%.1f", accuracy)}%")
-            Text("Sinais aguardando resultado: $pendingResults")
-        }
-    }
-}
-
-@Composable
-private fun CompactSignalCard(signal: TradingSignal) {
-    val isBuy = signal.type == SignalType.BUY
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 3.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isBuy) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.errorContainer
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    "${if (isBuy) "COMPRA" else "VENDA"} • ${signal.pair.displayName}",
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "Entrada ${signal.entryTime.format(DateTimeFormatter.ofPattern("HH:mm"))} • M${signal.expiryMinutes}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Text(
-                "${signal.confidence}/100",
-                fontWeight = FontWeight.Bold
-            )
-        }
     }
 }
 
