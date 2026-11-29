@@ -36,7 +36,7 @@ class TradingRepository @Inject constructor(
     @Volatile private var closedPairs: List<CurrencyPair> = emptyList()
     @Volatile private var pairByAssetCode: Map<String, CurrencyPair> = emptyMap()
     private val lastLiveUpdateByPair = mutableMapOf<CurrencyPair, Long>()
-    private val liveFeedMaxAgeMs = 120_000L
+    private val liveFeedMaxAgeMs = 360_000L
 
     fun getOpenPairs(): List<CurrencyPair> = openPairs
     fun getClosedPairs(): List<CurrencyPair> = closedPairs
@@ -198,19 +198,28 @@ class TradingRepository @Inject constructor(
                     refreshDigitalCatalog()
                     lastDigitalCatalogRefresh = now
                 }
-                val currentBucket = (now / 300_000L) * 300_000L
-                val millisToClose = currentBucket + 300_000L - now
+                val clockBucket = (now / 300_000L) * 300_000L
+                val millisToClose = clockBucket + 300_000L - now
+                val availablePairs = openPairs.filter { pair -> hasFreshLiveFeed(pair, now) }
+                // The anti-repeat key comes from the latest M5 candle timestamp, not
+                // the handset clock. The clock is used only to enforce the final-40s window.
+                val latestMarketCandleTime = availablePairs.mapNotNull { pair ->
+                    getCandles(pair).lastOrNull()?.timestamp
+                }.maxOrNull()
+                val candleBucket = latestMarketCandleTime?.let { (it / 300_000L) * 300_000L }
+                val currentBucket = candleBucket ?: clockBucket
 
                 // Scan only during the final 40 seconds of the M5 candle. Do not publish until
                 // all open assets have been compared for the same scan.
-                if (!signalPending && millisToClose in 1L..40_000L && lastGlobalSignalBucket != currentBucket) {
-                    val availablePairs = openPairs.filter { pair -> hasFreshLiveFeed(pair, now) }
+                if (!signalPending && millisToClose in 1L..40_000L && candleBucket != null &&
+                    lastGlobalSignalBucket != currentBucket) {
                     val withoutFreshFeed = openPairs.size - availablePairs.size
                     val insufficientHistory = mutableListOf<String>()
                     val rejectionReasons = linkedMapOf<String, Int>()
                     var evaluated = 0
                     BullxDiagnostics.log(
-                        "Varredura M5: abertos=${openPairs.size}; feed ao vivo recente=${availablePairs.size}; sem feed recente=$withoutFreshFeed."
+                        "Varredura M5: candleBucket=$currentBucket; faltam ${millisToClose / 1000}s; " +
+                            "abertos=${openPairs.size}; feed ao vivo recente=${availablePairs.size}; sem feed recente=$withoutFreshFeed."
                     )
                     val candidates = availablePairs.mapNotNull { pair ->
                         val history = getCandles(pair)
@@ -223,7 +232,10 @@ class TradingRepository @Inject constructor(
                                 val decision = luaStrategyEngine.combine(
                                     history, primaryScript, primaryScriptEnabled,
                                     secondaryScript, secondaryScriptEnabled
-                                ) ?: return@runCatching null
+                                ) { reason ->
+                                    rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
+                                    BullxDiagnostics.log("SINAL REJEITADO: ativo=${pair.displayName}; candles=${history.size}; motivo=$reason")
+                                } ?: return@runCatching null
                                 val indicators = signalGenerator.calculator.calculateIndicators(history)
                                     ?: return@runCatching null
                                 val candle = history.last()
@@ -257,6 +269,9 @@ class TradingRepository @Inject constructor(
                             (if (insufficientHistory.isEmpty()) "" else " [${insufficientHistory.take(8).joinToString()}]") +
                             "; bloqueios=${if (rejectionReasons.isEmpty()) "nenhum" else rejectionReasons.entries.joinToString("; ") { "${it.key}: ${it.value}" }}; sinais candidatos=${candidates.size}."
                     )
+                    if (candidates.isEmpty()) {
+                        BullxDiagnostics.log("CICLO SEM SINAL: nenhum ativo passou pelos filtros Lua. Consulte os motivos SINAL REJEITADO acima.")
+                    }
 
                     val bestSignal = candidates.maxByOrNull { it.confidence }
                     if (bestSignal != null) {
