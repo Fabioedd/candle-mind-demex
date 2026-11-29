@@ -297,6 +297,18 @@ retirar sumiço automático    Scaffold(
                     }
                 }
 
+                if (uiState.signalHistory.isNotEmpty()) {
+                    Text(
+                        "HISTÓRICO DE SINAIS EXPIRADOS",
+                        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    uiState.signalHistory.forEach { expiredSignal ->
+                        HistorySignalCard(signal = expiredSignal)
+                    }
+                }
+
                 uiState.error?.let { error ->
                     ErrorBanner(
                         message = error,
