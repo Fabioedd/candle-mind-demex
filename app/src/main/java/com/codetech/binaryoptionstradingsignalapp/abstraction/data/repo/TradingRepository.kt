@@ -49,8 +49,8 @@ class TradingRepository @Inject constructor(
     // Cada sinal mantém seu próprio vencimento; uma nova entrada é liberada
     // quando todos os sinais ativos estiverem a 60 segundos ou menos do fim.
     private val pendingSignalExpiries = mutableMapOf<String, Long>()
-    @Volatile private var primaryScript: String = LuaStrategyEngine.DEFAULT_SCRIPT
-    @Volatile private var primaryScriptEnabled: Boolean = true
+    @Volatile private var primaryScript: String = ""
+    @Volatile private var primaryScriptEnabled: Boolean = false
     @Volatile private var secondaryScript: String = ""
     @Volatile private var secondaryScriptEnabled: Boolean = false
 
@@ -65,7 +65,7 @@ class TradingRepository @Inject constructor(
         val key = "${signal.pair.name}|${signal.type}|${signal.entryTime}"
         synchronized(pendingSignalExpiries) { pendingSignalExpiries.remove(key) }
     }
-    private val maxHistorySize = 100
+    private val maxHistorySize = 210
     @Volatile private var bullxClient: BullxReadOnlyClient? = null
     @Volatile private var bullxConnected = false
     @Volatile private var bullxStatus: BullxReadOnlyClient.Status = BullxReadOnlyClient.Status.DISCONNECTED
