@@ -1,21 +1,85 @@
 package com.codetech.binaryoptionstradingsignalapp.abstraction.domain
 
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
+import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.StrategyPanelData
+import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.StrategyPanelItem
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import org.luaj.vm2.Globals
 import org.luaj.vm2.LuaTable
 import org.luaj.vm2.LuaValue
 import org.luaj.vm2.lib.jse.JsePlatform
 
-data class LuaDecision(val type: SignalType, val confidence: Int, val reason: String)
+data class LuaDecision(
+    val type: SignalType,
+    val confidence: Int,
+    val reason: String,
+    val panel: StrategyPanelData?
+)
 
 class LuaStrategyEngine {
     companion object {
-        // Sem estratégia embutida: o APK executa somente scripts fornecidos pelo usuário.
         const val DEFAULT_SCRIPT = ""
     }
 
-    fun analyze(script: String, candles: List<Candle>, onRejected: (String) -> Unit = {}): LuaDecision? {
+    private data class Execution(
+        val decision: LuaDecision,
+        val panel: StrategyPanelData?
+    )
+
+    private fun toCandleTable(candles: List<Candle>): LuaTable {
+        val table = LuaTable()
+        candles.takeLast(210).forEachIndexed { index, candle ->
+            val item = LuaTable()
+            item.set("open", LuaValue.valueOf(candle.open))
+            item.set("high", LuaValue.valueOf(candle.high))
+            item.set("low", LuaValue.valueOf(candle.low))
+            item.set("close", LuaValue.valueOf(candle.close))
+            item.set("timestamp", LuaValue.valueOf(candle.timestamp.toDouble()))
+            table.set(index + 1, item)
+        }
+        return table
+    }
+
+    private fun readPanel(value: LuaValue, fallbackName: String): StrategyPanelData? {
+        if (!value.istable()) return null
+        val name = value.get("name").optjstring(fallbackName)
+        val indicators = mutableListOf<StrategyPanelItem>()
+        val indicatorTable = value.get("indicators")
+        if (indicatorTable.istable()) {
+            var index = 1
+            while (!indicatorTable.get(index).isnil() && index <= 100) {
+                val item = indicatorTable.get(index)
+                if (item.istable()) {
+                    val label = item.get("name").optjstring("Indicador $index")
+                    val period = item.get("period").optjstring("")
+                    val rawValue = item.get("value")
+                    val displayValue = if (rawValue.isnil()) "—" else rawValue.tojstring()
+                    val detail = item.get("detail").optjstring(
+                        if (period.isNotBlank()) "Período $period" else ""
+                    )
+                    indicators += StrategyPanelItem(label, displayValue, detail)
+                }
+                index++
+            }
+        }
+        val rules = mutableListOf<String>()
+        val rulesTable = value.get("rules")
+        if (rulesTable.istable()) {
+            var index = 1
+            while (!rulesTable.get(index).isnil() && index <= 100) {
+                rules += rulesTable.get(index).tojstring()
+                index++
+            }
+        }
+        val status = value.get("status").optjstring("Dados fornecidos pelo script Lua")
+        return StrategyPanelData(name, listOf(name), indicators, rules, status)
+    }
+
+    private fun execute(
+        script: String,
+        candles: List<Candle>,
+        onRejected: (String) -> Unit
+    ): Execution {
         require(script.isNotBlank()) { "O script Lua está vazio." }
         require(script.length <= 50_000) { "O script Lua excede 50 KB." }
         val globals: Globals = JsePlatform.standardGlobals()
@@ -24,22 +88,16 @@ class LuaStrategyEngine {
         globals.set("luajava", LuaValue.NIL)
         globals.set("package", LuaValue.NIL)
         globals.set("debug", LuaValue.NIL)
-        val candleTable = LuaTable()
-        candles.takeLast(210).forEachIndexed { index, candle ->
-            val item = LuaTable()
-            item.set("open", LuaValue.valueOf(candle.open))
-            item.set("high", LuaValue.valueOf(candle.high))
-            item.set("low", LuaValue.valueOf(candle.low))
-            item.set("close", LuaValue.valueOf(candle.close))
-            item.set("timestamp", LuaValue.valueOf(candle.timestamp.toDouble()))
-            candleTable.set(index + 1, item)
-        }
+
+        val candleTable = toCandleTable(candles)
         val returned = globals.load(script, "demex-strategy").call()
-        val moduleFunction = if (returned.istable()) returned.get("analyze") else LuaValue.NIL
+        val module = if (returned.istable()) returned else LuaValue.NIL
+        val moduleFunction = if (module.istable()) module.get("analyze") else LuaValue.NIL
         val analyze = if (moduleFunction.isfunction()) moduleFunction else globals.get("analyze")
         require(analyze.isfunction()) {
             "O script deve retornar uma tabela com analyze(candles) ou declarar function analyze(candles)."
         }
+
         val result = analyze.call(candleTable)
         require(result.istable()) { "analyze(candles) precisa retornar uma tabela." }
         val raw = result.get("signal").optjstring("NONE").uppercase()
@@ -49,19 +107,51 @@ class LuaStrategyEngine {
             else -> SignalType.NONE
         }
         val rejectionReason = result.get("reason").optjstring("Script retornou NONE sem explicar o motivo.")
-        if (type == SignalType.NONE) {
-            onRejected(rejectionReason)
-            return null
+        if (type == SignalType.NONE) onRejected(rejectionReason)
+
+        val fallbackName = if (module.istable()) {
+            module.get("NAME").optjstring(
+                module.get("VERSION").optjstring("Script Lua")
+            )
+        } else "Script Lua"
+
+        // Contrato do painel: module.panel(candles) ou module.getPanelData(candles).
+        // Também aceita result.panel quando o script prefere devolver tudo em analyze().
+        val panelFunction = if (module.istable()) {
+            val first = module.get("panel")
+            if (first.isfunction()) first else module.get("getPanelData")
+        } else LuaValue.NIL
+        val panelValue = when {
+            panelFunction.isfunction() -> panelFunction.call(candleTable)
+            result.get("panel").istable() -> result.get("panel")
+            module.get("metadata").istable() -> module.get("metadata")
+            else -> LuaValue.NIL
         }
-        // Confidence is optional for custom scripts. If omitted, keep the
-        // script's CALL/PUT decision and use a neutral score for display.
+        val panel = readPanel(panelValue, fallbackName)
+
         val confidence = result.get("confidence").optint(70).takeIf { it > 0 }?.coerceIn(1, 100) ?: 70
-        return LuaDecision(type, confidence, result.get("reason").optjstring("Sinal confirmado pelo script Lua"))
+        val reason = result.get("reason").optjstring("Sinal confirmado pelo script Lua")
+        return Execution(LuaDecision(type, confidence, reason, panel), panel)
     }
 
-    fun combine(candles: List<Candle>, primaryScript: String, primaryEnabled: Boolean,
-        secondaryScript: String, secondaryEnabled: Boolean,
-        onRejected: (String) -> Unit = {}): LuaDecision? {
+    fun analyze(script: String, candles: List<Candle>, onRejected: (String) -> Unit = {}): LuaDecision? {
+        val execution = execute(script, candles, onRejected)
+        return execution.decision.takeIf { it.type != SignalType.NONE }
+    }
+
+    fun inspect(script: String, candles: List<Candle>): StrategyPanelData? {
+        if (script.isBlank()) return null
+        return runCatching { execute(script, candles) {}.panel }.getOrNull()
+    }
+
+    fun combine(
+        candles: List<Candle>,
+        primaryScript: String,
+        primaryEnabled: Boolean,
+        secondaryScript: String,
+        secondaryEnabled: Boolean,
+        onRejected: (String) -> Unit = {}
+    ): LuaDecision? {
         if (!primaryEnabled && !secondaryEnabled) {
             onRejected("Nenhum script está ativado.")
             return null
@@ -77,10 +167,46 @@ class LuaStrategyEngine {
             return null
         }
         val selected = first ?: second ?: return null
+        val panels = listOfNotNull(first?.panel, second?.panel)
+        val mergedPanel = when (panels.size) {
+            0 -> null
+            1 -> panels.first()
+            else -> StrategyPanelData(
+                strategyName = "Script 1 + Script 2",
+                scriptNames = panels.flatMap { it.scriptNames },
+                indicators = panels.flatMap { it.indicators },
+                rules = panels.flatMap { it.rules },
+                status = "Os dois scripts ativos forneceram os dados do painel"
+            )
+        }
         val confidence = if (first != null && second != null) minOf(first.confidence, second.confidence) else selected.confidence
         val reason = if (first != null && second != null)
             "Script 1 + Script 2 confirmaram ${if (selected.type == SignalType.BUY) "CALL" else "PUT"} | ${first.reason} | ${second.reason}"
         else selected.reason
-        return selected.copy(confidence = confidence, reason = reason)
+        return selected.copy(confidence = confidence, reason = reason, panel = mergedPanel)
+    }
+
+    fun inspectConfigured(
+        candles: List<Candle>,
+        primaryScript: String,
+        primaryEnabled: Boolean,
+        secondaryScript: String,
+        secondaryEnabled: Boolean
+    ): StrategyPanelData? {
+        val panels = buildList {
+            if (primaryEnabled) inspect(primaryScript, candles)?.let { add(it) }
+            if (secondaryEnabled) inspect(secondaryScript, candles)?.let { add(it) }
+        }
+        return when (panels.size) {
+            0 -> null
+            1 -> panels.first()
+            else -> StrategyPanelData(
+                "Script 1 + Script 2",
+                panels.flatMap { it.scriptNames },
+                panels.flatMap { it.indicators },
+                panels.flatMap { it.rules },
+                "Painel combinado dos dois scripts ativos"
+            )
+        }
     }
 }
