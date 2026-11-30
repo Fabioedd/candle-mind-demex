@@ -4,10 +4,8 @@ import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
-import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TechnicalIndicators
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
-import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.IndicatorsCalculator
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.MarketCondition
 import java.time.LocalDateTime
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
@@ -28,7 +26,6 @@ import javax.inject.Singleton
 class TradingRepository @Inject constructor(
     private val apiService: AlphaVantageService,
     private val simulator: MarketDataSimulator,
-    private val indicatorsCalculator: IndicatorsCalculator,
     private val luaStrategyEngine: LuaStrategyEngine
 ) {
     private val candleHistory = mutableMapOf<CurrencyPair, MutableList<Candle>>()
@@ -246,17 +243,12 @@ class TradingRepository @Inject constructor(
                                     rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
                                     BullxDiagnostics.log("SINAL REJEITADO: ativo=${pair.displayName}; candles=${history.size}; motivo=$reason")
                                 } ?: return@runCatching null
-                                val indicators = indicatorsCalculator.calculateIndicators(history)
-                                    ?: return@runCatching null
-                                val candle = history.last()
+                                                                val candle = history.last()
                                 val recent = history.takeLast(10)
                                 val avgBody = recent.map { it.body }.average()
                                 val avgRange = recent.map { it.totalRange }.average()
                                 val condition = when {
-                                    indicators.rsi > 80 || indicators.rsi < 20 -> MarketCondition.EXTREME
-                                    indicators.adx < 18 -> MarketCondition.RANGING
                                     avgRange > 0 && avgBody / avgRange < 0.3 -> MarketCondition.CHOPPY
-                                    indicators.adx > 25 -> MarketCondition.TRENDING
                                     else -> MarketCondition.RANGING
                                 }
                                 val nowLocal = LocalDateTime.now()
@@ -264,7 +256,7 @@ class TradingRepository @Inject constructor(
                                 val entry = nowLocal.withSecond(0).withNano(0).withMinute(0).plusMinutes(nextMinute.toLong())
                                 TradingSignal(
                                     pair = pair, type = decision.type, confidence = decision.confidence,
-                                    price = candle.close, timestamp = nowLocal, indicators = indicators,
+                                    price = candle.close, timestamp = nowLocal, strategyPanel = decision.panel,
                                     marketCondition = condition, reason = decision.reason,
                                     expiryMinutes = 5, entryTime = entry
                                 )
@@ -308,12 +300,9 @@ class TradingRepository @Inject constructor(
         }
     }
 
-    fun getLatestIndicators(pair: CurrencyPair): TechnicalIndicators? {
-        val candles = getCandles(pair)
-        return if (candles.size >= minCandlesForSignal)
-            indicatorsCalculator.calculateIndicators(candles)
-        else null
-    }
+    fun getLatestStrategyPanel(pair: CurrencyPair) = luaStrategyEngine.inspectConfigured(
+        getCandles(pair), primaryScript, primaryScriptEnabled, secondaryScript, secondaryScriptEnabled
+    )
 
     /** Reset anti-repeat/pending signal state for a fresh analysis, keeping live candle history. */
     fun resetSessionSignals() {
