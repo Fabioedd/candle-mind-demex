@@ -97,7 +97,6 @@ return M
     fun analyze(script: String, candles: List<Candle>, onRejected: (String) -> Unit = {}): LuaDecision? {
         require(script.isNotBlank()) { "O script Lua está vazio." }
         require(script.length <= 50_000) { "O script Lua excede 50 KB." }
-        require(candles.size >= 210) { "São necessários pelo menos 210 candles M5." }
         val globals: Globals = JsePlatform.standardGlobals()
         globals.set("io", LuaValue.NIL)
         globals.set("os", LuaValue.NIL)
@@ -133,11 +132,9 @@ return M
             onRejected(rejectionReason)
             return null
         }
-        val confidence = result.get("confidence").optint(0).coerceIn(0, 100)
-        if (confidence <= 0) {
-            onRejected("Confiança retornada pelo script é zero ou inválida: $rejectionReason")
-            return null
-        }
+        // Confidence is optional for custom scripts. If omitted, keep the
+        // script's CALL/PUT decision and use a neutral score for display.
+        val confidence = result.get("confidence").optint(70).takeIf { it > 0 }?.coerceIn(1, 100) ?: 70
         return LuaDecision(type, confidence, result.get("reason").optjstring("Sinal confirmado pelo script Lua"))
     }
 
