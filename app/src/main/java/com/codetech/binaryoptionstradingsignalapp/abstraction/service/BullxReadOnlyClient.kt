@@ -202,7 +202,7 @@ class BullxReadOnlyClient(
             .put("msg", JSONObject()
                 .put("name", "candle-generated")
                 .put("params", JSONObject().put("routingFilters",
-                    JSONObject().put("active_id", activeId.toString()).put("size", 500))))
+                    JSONObject().put("active_id", activeId.toString()).put("size", 100))))
             .put("request_id", "demex-sub-$activeId")
             .toString())
         ws.send(JSONObject()
@@ -213,9 +213,9 @@ class BullxReadOnlyClient(
                 .put("body", JSONObject()
                     .put("active_id", activeId)
                     .put("split_normalization", true)
-                    .put("size", 500)
+                    .put("size", 100)
                     .put("to", System.currentTimeMillis() / 1000)
-                    .put("count", 500)))
+                    .put("count", 100)))
             .put("request_id", "demex-history-$activeId")
             .toString())
     }
@@ -352,13 +352,24 @@ class BullxReadOnlyClient(
                 parseAssetCatalog(msg)
             }
             "candles" -> {
-                val payload = msg.opt("candles")
+                val payload = sequenceOf("candles", "data", "history", "result").mapNotNull { key -> msg.opt(key) }.firstOrNull()
                 val parsed = when (payload) {
                     is JSONArray -> parseCandles(payload)
-                    is JSONObject -> parseCandleMap(payload)
-                    else -> emptyList()
+                    is JSONObject -> {
+                        val nested = sequenceOf("candles", "data", "history", "items").mapNotNull { key -> payload.opt(key) }.firstOrNull()
+                        when (nested) {
+                            is JSONArray -> parseCandles(nested)
+                            is JSONObject -> parseCandleMap(nested)
+                            else -> parseCandleMap(payload)
+                        }
+                    }
+                    else -> parseCandleMap(msg)
                 }
-                BullxDiagnostics.log("Histórico Bullx recebido: ativo=${asset ?: "não identificado"}; request_id=${requestId.ifBlank { "ausente" }}; tipo=${payload?.javaClass?.simpleName ?: "ausente"}; candles válidos=${parsed.size}.")
+                BullxDiagnostics.log(
+                    "Histórico Bullx recebido: ativo=${asset ?: "não identificado"}; request_id=${requestId.ifBlank { "ausente" }}; " +
+                        "tipo=${payload?.javaClass?.simpleName ?: "msg-direta"}; chaves=${msg.keys().asSequence().joinToString(",")}; " +
+                        "candles válidos=${parsed.size}; amostra=${msg.toString().take(320)}."
+                )
                 if (asset != null && parsed.isNotEmpty()) onCandles(asset, parsed, false)
                 else if (asset == null) BullxDiagnostics.log("Histórico recebido sem identificação do ativo; não será associado a um par incorreto.")
             }
