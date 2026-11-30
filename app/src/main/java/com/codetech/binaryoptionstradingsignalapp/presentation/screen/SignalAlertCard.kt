@@ -181,25 +181,43 @@ fun SignalAlertCard(
                 
                 Spacer(modifier = Modifier.height(12.dp))
                 
-                // Indicators
+                // Dynamic indicators supplied by the active Lua script.
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = Color.White.copy(alpha = 0.2f)
-                    )
+                    colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.2f))
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp)
-                    ) {
-                        IndicatorRow("EMA 9", String.format("%.5f", signal.indicators.ema9))
-                        IndicatorRow("EMA 20", String.format("%.5f", signal.indicators.ema20))
-                        IndicatorRow("EMA 50", String.format("%.5f", signal.indicators.ema50))
-                        IndicatorRow("EMA 200", String.format("%.5f", signal.indicators.ema200))
-                        IndicatorRow("RSI", signal.indicators.rsi.toInt().toString())
-                        IndicatorRow("ADX", signal.indicators.adx.toInt().toString())
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        val panel = signal.strategyPanel
+                        if (panel == null) {
+                            Text(
+                                "PAINEL TÉCNICO",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Este script ainda não fornece os dados do painel. Adicione a função panel(candles) ao módulo Lua.",
+                                color = Color.White.copy(alpha = 0.9f),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        } else {
+                            Text(panel.strategyName, color = Color.White, fontWeight = FontWeight.Bold)
+                            panel.scriptNames.distinct().filter { it != panel.strategyName }.forEach {
+                                Text(it, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                            }
+                            panel.indicators.forEach { item ->
+                                IndicatorRow(
+                                    item.name,
+                                    item.value + if (item.detail.isNotBlank()) " • ${item.detail}" else ""
+                                )
+                            }
+                            panel.rules.forEach { rule ->
+                                Text("• $rule", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(panel.status, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
-                
+
                 Spacer(modifier = Modifier.height(12.dp))
                 
                 // Reason
