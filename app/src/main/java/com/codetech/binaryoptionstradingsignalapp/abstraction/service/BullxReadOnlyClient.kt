@@ -213,7 +213,7 @@ class BullxReadOnlyClient(
                 .put("body", JSONObject()
                     .put("active_id", activeId)
                     .put("split_normalization", true)
-                    .put("size", 300)
+                    .put("size", 500)
                     .put("to", System.currentTimeMillis() / 1000)
                     .put("count", 500)))
             .put("request_id", "demex-history-$activeId")
