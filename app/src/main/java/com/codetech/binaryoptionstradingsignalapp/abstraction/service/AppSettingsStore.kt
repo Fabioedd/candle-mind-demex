@@ -29,4 +29,13 @@ class AppSettingsStore(context: Context) {
     fun saveTelegram(token: String, chatId: String) {
         secrets.edit().putString("bot_token", token.trim()).putString("chat_id", chatId.trim()).apply()
     }
+    fun loadBullxEmail(): String = secrets.getString("bullx_email", "") ?: ""
+    fun loadBullxPassword(): String = secrets.getString("bullx_password", "") ?: ""
+    fun hasSavedBullxCredentials(): Boolean = loadBullxEmail().isNotBlank() && loadBullxPassword().isNotBlank()
+    fun saveBullxCredentials(email: String, password: String) {
+        secrets.edit().putString("bullx_email", email.trim()).putString("bullx_password", password).apply()
+    }
+    fun clearBullxCredentials() {
+        secrets.edit().remove("bullx_email").remove("bullx_password").apply()
+    }
 }
