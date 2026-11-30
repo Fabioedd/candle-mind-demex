@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,8 +69,10 @@ fun MainScreen(
     val uiState by viewModel.uiState.collectAsState()
     val connectionLogs by BullxDiagnostics.lines.collectAsState()
     val clipboardManager = LocalClipboardManager.current
-    var bullxEmail by remember { mutableStateOf("") }
-    var bullxPassword by remember { mutableStateOf("") }
+    val rememberedBullxCredentials = remember { viewModel.loadRememberedBullxCredentials() }
+    var bullxEmail by remember { mutableStateOf(rememberedBullxCredentials?.first ?: "") }
+    var bullxPassword by remember { mutableStateOf(rememberedBullxCredentials?.second ?: "") }
+    var rememberBullxLogin by remember { mutableStateOf(rememberedBullxCredentials != null) }
 
     Scaffold(
         topBar = {
@@ -149,8 +152,21 @@ fun MainScreen(
                                 visualTransformation = PasswordVisualTransformation(),
                                 singleLine = true
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = rememberBullxLogin,
+                                    onCheckedChange = { checked ->
+                                        rememberBullxLogin = checked
+                                        if (!checked) viewModel.clearRememberedBullxCredentials()
+                                    }
+                                )
+                                Text("Lembrar e-mail e senha neste aparelho")
+                            }
                             Button(
-                                onClick = { viewModel.connectBullx(bullxEmail, bullxPassword) },
+                                onClick = { viewModel.connectBullx(bullxEmail, bullxPassword, rememberBullxLogin) },
                                 enabled = bullxEmail.isNotBlank() && bullxPassword.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("CONECTAR E ANALISAR ATIVOS ABERTOS") }
