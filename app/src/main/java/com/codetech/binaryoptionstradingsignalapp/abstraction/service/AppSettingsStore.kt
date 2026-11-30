@@ -16,9 +16,9 @@ class AppSettingsStore(context: Context) {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
     }
-    fun loadPrimaryScript(): String = scripts.getString("primary_script", null) ?: LuaStrategyEngine.DEFAULT_SCRIPT
+    fun loadPrimaryScript(): String = scripts.getString("primary_script", "") ?: ""
     fun loadSecondaryScript(): String = scripts.getString("secondary_script", "") ?: ""
-    fun isPrimaryEnabled(): Boolean = scripts.getBoolean("primary_enabled", true)
+    fun isPrimaryEnabled(): Boolean = scripts.getBoolean("primary_enabled", false)
     fun isSecondaryEnabled(): Boolean = scripts.getBoolean("secondary_enabled", false)
     fun saveScripts(primary: String, primaryEnabled: Boolean, secondary: String, secondaryEnabled: Boolean) {
         scripts.edit().putString("primary_script", primary).putBoolean("primary_enabled", primaryEnabled)
