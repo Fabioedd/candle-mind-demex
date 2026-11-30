@@ -2,7 +2,6 @@ package com.codetech.binaryoptionstradingsignalapp.di
 
 import android.content.Context
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
-import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.IndicatorsCalculator
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AlphaVantageService
@@ -32,12 +31,6 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideIndicatorsCalculator(): IndicatorsCalculator {
-        return IndicatorsCalculator()
-    }
-
-    @Provides
-    @Singleton
     fun provideTwelveDataService(): AlphaVantageService {
         return AlphaVantageService()
     }
@@ -47,10 +40,9 @@ object AppModule {
     fun provideTradingRepository(
         apiService: AlphaVantageService,
         simulator: MarketDataSimulator,
-        calculator: IndicatorsCalculator,
         luaStrategyEngine: LuaStrategyEngine
     ): TradingRepository {
-        return TradingRepository(apiService, simulator, calculator, luaStrategyEngine)
+        return TradingRepository(apiService, simulator, luaStrategyEngine)
     }
 
     @Provides
