@@ -104,7 +104,7 @@ return M
         globals.set("package", LuaValue.NIL)
         globals.set("debug", LuaValue.NIL)
         val candleTable = LuaTable()
-        candles.takeLast(300).forEachIndexed { index, candle ->
+        candles.takeLast(500).forEachIndexed { index, candle ->
             val item = LuaTable()
             item.set("open", LuaValue.valueOf(candle.open))
             item.set("high", LuaValue.valueOf(candle.high))
