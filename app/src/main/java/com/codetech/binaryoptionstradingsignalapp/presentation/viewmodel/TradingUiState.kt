@@ -81,6 +81,7 @@ class TradingViewModel @Inject constructor(
         val primaryEnabled = settingsStore.isPrimaryEnabled()
         val secondaryEnabled = settingsStore.isSecondaryEnabled()
         repository.configureStrategies(primary, primaryEnabled, secondary, secondaryEnabled)
+        statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).apply()
         _uiState.update { it.copy(
             primaryScript = primary,
             primaryScriptEnabled = primaryEnabled,
@@ -88,8 +89,8 @@ class TradingViewModel @Inject constructor(
             secondaryScriptEnabled = secondaryEnabled,
             telegramToken = settingsStore.telegramToken(),
             telegramChatId = settingsStore.telegramChatId(),
-            wins = statsPrefs.getInt("wins", 0),
-            losses = statsPrefs.getInt("losses", 0),
+            wins = 0,
+            losses = 0,
         ) }
     }
 
@@ -351,7 +352,8 @@ class TradingViewModel @Inject constructor(
 
     // Start monitoring in a guarded ViewModel coroutine.
     @RequiresApi(Build.VERSION_CODES.O)
-    fun startMonitoring() {
+    fun startMonitoring(resetSession: Boolean = false) {
+        if (resetSession) resetAnalysisSession()
         monitoringJob?.cancel()
         monitoringJob = viewModelScope.launch {
             try {
@@ -438,6 +440,25 @@ class TradingViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    private fun resetAnalysisSession() {
+        resultJobs.values.forEach { it.cancel() }
+        resultJobs.clear()
+        trackedSignals.clear()
+        statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).apply()
+        repository.resetSessionSignals()
+        _uiState.update { it.copy(
+            currentSignal = null,
+            previousSignal = null,
+            signalHistory = emptyList(),
+            wins = 0,
+            losses = 0,
+            pendingResults = 0,
+            pairStatuses = emptyMap(),
+            error = null
+        ) }
+        BullxDiagnostics.log("NOVA SESSÃO DE ANÁLISE: histórico de sinais e placar WIN/LOSS zerados; candles e scripts preservados.")
     }
 
     // Stop monitoring all pairs
