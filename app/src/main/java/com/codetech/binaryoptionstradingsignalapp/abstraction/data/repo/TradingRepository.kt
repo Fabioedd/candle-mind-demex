@@ -74,7 +74,11 @@ class TradingRepository @Inject constructor(
 
     suspend fun connectBullx(email: String, password: String) {
         BullxDiagnostics.log("Repositório: iniciando conexão e descoberta automática dos ativos disponíveis.")
-        disconnectBullx()
+        // Replace only the transport connection. Preserve candle history and pending
+        // signal expiries so an automatic reconnect can resume the same session.
+        bullxClient?.close()
+        bullxClient = null
+        bullxConnected = false
         val firstMarketData = CompletableDeferred<Unit>()
         val assetsDiscovered = CompletableDeferred<Unit>()
         val client = BullxReadOnlyClient(
