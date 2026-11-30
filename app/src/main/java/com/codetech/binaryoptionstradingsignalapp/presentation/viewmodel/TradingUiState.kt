@@ -68,6 +68,8 @@ class TradingViewModel @Inject constructor(
     private var catalogSyncJob: Job? = null
     private var reconnectJob: Job? = null
     private var connectionJob: Job? = null
+    // Mantém a intenção de análise ativa durante quedas temporárias da conexão.
+    @Volatile private var resumeMonitoringAfterReconnect: Boolean = false
     @Volatile private var savedBullxEmail: String? = null
     @Volatile private var savedBullxPassword: String? = null
     private val maxSignalHistory = 20
@@ -321,6 +323,10 @@ class TradingViewModel @Inject constructor(
                         error = null
                     ) }
                     BullxDiagnostics.log("BullX reconectada; histórico e sinais da sessão preservados.")
+                    if (resumeMonitoringAfterReconnect && monitoringJob?.isActive != true) {
+                        BullxDiagnostics.log("Retomando análise automaticamente após a reconexão BullX.")
+                        startMonitoring(resetSession = false)
+                    }
                     retryDelay = 5_000L
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
@@ -345,6 +351,7 @@ class TradingViewModel @Inject constructor(
         reconnectJob = null
         savedBullxEmail = null
         savedBullxPassword = null
+        resumeMonitoringAfterReconnect = false
         stopMonitoring()
         repository.disconnectBullx()
         _uiState.update { it.copy(isBullxConnected = false, isMonitoring = false, openPairs = emptyList(), closedPairs = emptyList(), pairStatuses = emptyMap(), bullxStatus = "Desconectado") }
@@ -353,6 +360,7 @@ class TradingViewModel @Inject constructor(
     // Start monitoring in a guarded ViewModel coroutine.
     @RequiresApi(Build.VERSION_CODES.O)
     fun startMonitoring(resetSession: Boolean = false) {
+        resumeMonitoringAfterReconnect = true
         if (resetSession) resetAnalysisSession()
         monitoringJob?.cancel()
         monitoringJob = viewModelScope.launch {
@@ -463,6 +471,7 @@ class TradingViewModel @Inject constructor(
 
     // Stop monitoring all pairs
     fun stopMonitoring() {
+        resumeMonitoringAfterReconnect = false
         monitoringJob?.cancel()
         monitoringJob = null
         catalogSyncJob?.cancel()
