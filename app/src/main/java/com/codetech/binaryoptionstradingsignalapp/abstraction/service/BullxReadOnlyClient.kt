@@ -202,7 +202,7 @@ class BullxReadOnlyClient(
             .put("msg", JSONObject()
                 .put("name", "candle-generated")
                 .put("params", JSONObject().put("routingFilters",
-                    JSONObject().put("active_id", activeId.toString()).put("size", 100))))
+                    JSONObject().put("active_id", activeId.toString()).put("size", 300))))
             .put("request_id", "demex-sub-$activeId")
             .toString())
         ws.send(JSONObject()
@@ -213,7 +213,7 @@ class BullxReadOnlyClient(
                 .put("body", JSONObject()
                     .put("active_id", activeId)
                     .put("split_normalization", true)
-                    .put("size", 100)
+                    .put("size", 300)
                     .put("to", System.currentTimeMillis() / 1000)
                     .put("count", 100)))
             .put("request_id", "demex-history-$activeId")
