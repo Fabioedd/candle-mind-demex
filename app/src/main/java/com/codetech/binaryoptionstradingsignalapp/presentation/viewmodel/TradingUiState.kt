@@ -251,7 +251,14 @@ class TradingViewModel @Inject constructor(
         resultJobs[key] = job
     }
 
-    fun connectBullx(email: String, password: String) {
+    fun loadRememberedBullxCredentials(): Pair<String, String>? =
+        if (settingsStore.hasSavedBullxCredentials()) {
+            settingsStore.loadBullxEmail() to settingsStore.loadBullxPassword()
+        } else null
+
+    fun connectBullx(email: String, password: String, rememberCredentials: Boolean = false) {
+        if (rememberCredentials) settingsStore.saveBullxCredentials(email, password)
+        else settingsStore.clearBullxCredentials()
         savedBullxEmail = email.trim()
         savedBullxPassword = password
         reconnectJob?.cancel()
