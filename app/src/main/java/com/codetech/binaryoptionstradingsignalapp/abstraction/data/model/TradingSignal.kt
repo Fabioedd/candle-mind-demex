@@ -14,7 +14,7 @@ data class TradingSignal(
     val confidence: Int, // 0-100
     val price: Double,
     val timestamp: LocalDateTime,
-    val indicators: TechnicalIndicators,
+    val strategyPanel: StrategyPanelData?,
     val marketCondition: MarketCondition,
     val reason: String,
     val expiryMinutes: Int = 5, // M5 expiry
