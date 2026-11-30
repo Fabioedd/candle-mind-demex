@@ -256,6 +256,8 @@ class TradingViewModel @Inject constructor(
             settingsStore.loadBullxEmail() to settingsStore.loadBullxPassword()
         } else null
 
+    fun clearRememberedBullxCredentials() = settingsStore.clearBullxCredentials()
+
     fun connectBullx(email: String, password: String, rememberCredentials: Boolean = false) {
         if (rememberCredentials) settingsStore.saveBullxCredentials(email, password)
         else settingsStore.clearBullxCredentials()
