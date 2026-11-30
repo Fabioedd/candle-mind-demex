@@ -496,18 +496,15 @@ class TradingViewModel @Inject constructor(
     
     private fun updatePairStatus(pair: CurrencyPair, isMonitoring: Boolean) {
         val candles = repository.getCandles(pair)
-        
-        val status = PairStatus(
-            pair = pair,
-            isMonitoring = isMonitoring,
-            lastCandle = candles.lastOrNull(),
-            lastStrategyPanel = repository.getLatestStrategyPanel(pair)
-        )
-        
-        _uiState.update {
-            it.copy(
-                pairStatuses = it.pairStatuses + (pair to status)
+        val panel = repository.getLatestStrategyPanel(pair)
+        _uiState.update { state ->
+            val existing = state.pairStatuses[pair] ?: PairStatus(pair)
+            val status = existing.copy(
+                isMonitoring = isMonitoring,
+                lastCandle = candles.lastOrNull(),
+                lastStrategyPanel = panel
             )
+            state.copy(pairStatuses = state.pairStatuses + (pair to status))
         }
     }
 
