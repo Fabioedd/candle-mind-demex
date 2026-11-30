@@ -122,7 +122,7 @@ class LuaStrategyEngine {
             if (first.isfunction()) first else module.get("getPanelData")
         } else LuaValue.NIL
         val panelValue = when {
-            panelFunction.isfunction() -> panelFunction.call(candleTable)
+            panelFunction.isfunction() -> runCatching { panelFunction.call(candleTable) }.getOrNull() ?: LuaValue.NIL
             result.get("panel").istable() -> result.get("panel")
             module.get("metadata").istable() -> module.get("metadata")
             else -> LuaValue.NIL
