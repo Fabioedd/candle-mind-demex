@@ -176,7 +176,7 @@ class TradingRepository @Inject constructor(
         }
 
     private val minCandlesForSignal = 210
-    private val updateIntervalMs = 10_000L
+    private val updateIntervalMs = 1_000L
     private val digitalCatalogRefreshIntervalMs = 60_000L
     private val tag = "TradingRepo"
 
@@ -205,16 +205,14 @@ class TradingRepository @Inject constructor(
                     refreshDigitalCatalog()
                     lastDigitalCatalogRefresh = now
                 }
-                val clockBucket = (now / 300_000L) * 300_000L
-                val millisToClose = clockBucket + 300_000L - now
                 val availablePairs = openPairs.filter { pair -> hasFreshLiveFeed(pair, now) }
-                // The anti-repeat key comes from the latest M5 candle timestamp, not
-                // the handset clock. The clock is used only to enforce the final-40s window.
+                // Anchor the early-entry window to the actual in-progress M5 candle from BullX.
                 val latestMarketCandleTime = availablePairs.mapNotNull { pair ->
                     getCandles(pair).lastOrNull()?.timestamp
                 }.maxOrNull()
                 val candleBucket = latestMarketCandleTime?.let { (it / 300_000L) * 300_000L }
-                val currentBucket = candleBucket ?: clockBucket
+                val currentBucket = candleBucket
+                val millisToClose = latestMarketCandleTime?.let { it + 300_000L - now } ?: -1L
 
                 // Uma nova entrada pode ser emitida quando não há sinal pendente
                 // ou quando todos os sinais ativos estão nos últimos 60 segundos.
@@ -222,7 +220,7 @@ class TradingRepository @Inject constructor(
                     pendingSignalExpiries.values.none { expiry -> expiry - now > 60_000L }
                 }
                 // A janela de análise acompanha os últimos 60 segundos da vela M5.
-                if (anotherEntryAllowed && millisToClose in 1L..60_000L && candleBucket != null &&
+                if (anotherEntryAllowed && millisToClose in 1L..60_000L && currentBucket != null &&
                     lastGlobalSignalBucket != currentBucket) {
                     val withoutFreshFeed = openPairs.size - availablePairs.size
                     val insufficientHistory = mutableListOf<String>()
@@ -234,8 +232,9 @@ class TradingRepository @Inject constructor(
                     )
                     val candidates = availablePairs.mapNotNull { pair ->
                         val history = getCandles(pair)
-                        if (history.size < minCandlesForSignal) {
-                            insufficientHistory += "${pair.name}=${history.size}"
+                        val activeCandle = history.lastOrNull()
+                        val pairMillisToClose = activeCandle?.let { it.timestamp + 300_000L - now } ?: -1L
+                        if (history.isEmpty() || pairMillisToClose !in 1L..60_000L) {
                             null
                         } else {
                             evaluated++
