@@ -412,9 +412,10 @@ class TradingViewModel @Inject constructor(
                         val currentClosed = repository.getClosedPairs()
                         currentOpen.filter { initialized.add(it) }.forEach { pair ->
                             repository.initializePair(pair)
-                            updatePairStatus(pair, true)
                             BullxDiagnostics.log("Ativo Digital disponível e adicionado à análise M5: ${pair.displayName}.")
                         }
+                        // Atualiza os valores do painel Lua durante o monitoramento.
+                        currentOpen.forEach { pair -> updatePairStatus(pair, true) }
                         _uiState.update { state ->
                             val statuses = state.pairStatuses.toMutableMap()
                             currentClosed.forEach { pair ->
@@ -495,13 +496,12 @@ class TradingViewModel @Inject constructor(
     
     private fun updatePairStatus(pair: CurrencyPair, isMonitoring: Boolean) {
         val candles = repository.getCandles(pair)
-        val indicators = repository.getLatestIndicators(pair)
         
         val status = PairStatus(
             pair = pair,
             isMonitoring = isMonitoring,
             lastCandle = candles.lastOrNull(),
-            lastIndicators = indicators
+            lastStrategyPanel = repository.getLatestStrategyPanel(pair)
         )
         
         _uiState.update {
@@ -519,7 +519,7 @@ class TradingViewModel @Inject constructor(
             val old = newStatuses[signal.pair] ?: PairStatus(signal.pair)
             newStatuses[signal.pair] = old.copy(
                 lastCandle = repository.getCandles(signal.pair).lastOrNull(),
-                lastIndicators = repository.getLatestIndicators(signal.pair),
+                lastStrategyPanel = repository.getLatestStrategyPanel(signal.pair),
                 lastSignal = signal
             )
             if (validSignal) {
