@@ -10,6 +10,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.PairSta
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.repo.TradingRepository
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxReadOnlyClient
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
@@ -66,6 +67,7 @@ class TradingViewModel @Inject constructor(
     private var monitoringJob: Job? = null
     private var catalogSyncJob: Job? = null
     private var reconnectJob: Job? = null
+    private var connectionJob: Job? = null
     @Volatile private var savedBullxEmail: String? = null
     @Volatile private var savedBullxPassword: String? = null
     private val maxSignalHistory = 20
@@ -251,7 +253,8 @@ class TradingViewModel @Inject constructor(
         savedBullxPassword = password
         reconnectJob?.cancel()
         reconnectJob = null
-        viewModelScope.launch {
+        connectionJob?.cancel()
+        connectionJob = viewModelScope.launch {
             var retryDelay = 5_000L
             _uiState.update { it.copy(
                 bullxStatus = "Conectando à BullX...",
@@ -335,6 +338,8 @@ class TradingViewModel @Inject constructor(
     }
 
     fun disconnectBullx() {
+        connectionJob?.cancel()
+        connectionJob = null
         reconnectJob?.cancel()
         reconnectJob = null
         savedBullxEmail = null
