@@ -316,6 +316,13 @@ class TradingRepository @Inject constructor(
         else null
     }
 
+    /** Reset anti-repeat/pending signal state for a fresh analysis, keeping live candle history. */
+    fun resetSessionSignals() {
+        lastGlobalSignalBucket = null
+        synchronized(pendingSignalExpiries) { pendingSignalExpiries.clear() }
+        Log.i(tag, "Signal session state reset; candle history preserved")
+    }
+
     fun clearHistory() {
         synchronized(candleHistory) { candleHistory.clear() }
         lastGlobalSignalBucket = null
