@@ -127,7 +127,13 @@ class LuaStrategyEngine {
             module.get("metadata").istable() -> module.get("metadata")
             else -> LuaValue.NIL
         }
-        val panel = readPanel(panelValue, fallbackName)
+        val panel = readPanel(panelValue, fallbackName) ?: StrategyPanelData(
+            strategyName = fallbackName,
+            scriptNames = listOf(fallbackName),
+            indicators = emptyList(),
+            rules = emptyList(),
+            status = "O script não exportou panel(candles); nenhum indicador fixo será exibido"
+        )
 
         val confidence = result.get("confidence").optint(70).takeIf { it > 0 }?.coerceIn(1, 100) ?: 70
         val reason = result.get("reason").optjstring("Sinal confirmado pelo script Lua")
