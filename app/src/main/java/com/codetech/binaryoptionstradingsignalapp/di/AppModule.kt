@@ -5,7 +5,6 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategy
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.IndicatorsCalculator
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
-import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.SignalGenerator
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AlphaVantageService
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.repo.TradingRepository
 import com.codetech.binaryoptionstradingsignalapp.abstraction.simulator.MarketDataSimulator
@@ -39,14 +38,6 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideSignalGenerator(
-        calculator: IndicatorsCalculator
-    ): SignalGenerator {
-        return SignalGenerator(calculator)
-    }
-
-    @Provides
-    @Singleton
     fun provideTwelveDataService(): AlphaVantageService {
         return AlphaVantageService()
     }
@@ -56,10 +47,10 @@ object AppModule {
     fun provideTradingRepository(
         apiService: AlphaVantageService,
         simulator: MarketDataSimulator,
-        signalGenerator: SignalGenerator,
+        calculator: IndicatorsCalculator,
         luaStrategyEngine: LuaStrategyEngine
     ): TradingRepository {
-        return TradingRepository(apiService, simulator, signalGenerator, luaStrategyEngine)
+        return TradingRepository(apiService, simulator, calculator, luaStrategyEngine)
     }
 
     @Provides
