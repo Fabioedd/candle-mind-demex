@@ -7,6 +7,6 @@ data class PairStatus(
     val pair: CurrencyPair,
     val isMonitoring: Boolean = false,
     val lastCandle: Candle? = null,
-    val lastIndicators: TechnicalIndicators? = null,
+    val lastStrategyPanel: StrategyPanelData? = null,
     val lastSignal: TradingSignal? = null
 )
