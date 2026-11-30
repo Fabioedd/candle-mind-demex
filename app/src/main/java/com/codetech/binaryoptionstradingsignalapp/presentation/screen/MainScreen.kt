@@ -199,7 +199,7 @@ fun MainScreen(
 
                 ControlButtons(
                     isMonitoring = false,
-                    onStartMonitoring = { viewModel.startMonitoring() },
+                    onStartMonitoring = { viewModel.startMonitoring(resetSession = true) },
                     onStopMonitoring = { viewModel.stopMonitoring() },
                     selectedPairsCount = uiState.openPairs.size
                 )
@@ -322,7 +322,7 @@ fun MainScreen(
 
                 ControlButtons(
                     isMonitoring = true,
-                    onStartMonitoring = { viewModel.startMonitoring() },
+                    onStartMonitoring = { viewModel.startMonitoring(resetSession = true) },
                     onStopMonitoring = { viewModel.stopMonitoring() },
                     selectedPairsCount = uiState.openPairs.size
                 )
