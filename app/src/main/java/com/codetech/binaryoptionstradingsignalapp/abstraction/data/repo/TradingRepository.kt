@@ -6,8 +6,8 @@ import androidx.annotation.RequiresApi
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TechnicalIndicators
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
-import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.SignalGenerator
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
+import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.IndicatorsCalculator
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.MarketCondition
 import java.time.LocalDateTime
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
@@ -28,7 +28,7 @@ import javax.inject.Singleton
 class TradingRepository @Inject constructor(
     private val apiService: AlphaVantageService,
     private val simulator: MarketDataSimulator,
-    private val signalGenerator: SignalGenerator,
+    private val indicatorsCalculator: IndicatorsCalculator,
     private val luaStrategyEngine: LuaStrategyEngine
 ) {
     private val candleHistory = mutableMapOf<CurrencyPair, MutableList<Candle>>()
@@ -246,7 +246,7 @@ class TradingRepository @Inject constructor(
                                     rejectionReasons[reason] = (rejectionReasons[reason] ?: 0) + 1
                                     BullxDiagnostics.log("SINAL REJEITADO: ativo=${pair.displayName}; candles=${history.size}; motivo=$reason")
                                 } ?: return@runCatching null
-                                val indicators = signalGenerator.calculator.calculateIndicators(history)
+                                val indicators = indicatorsCalculator.calculateIndicators(history)
                                     ?: return@runCatching null
                                 val candle = history.last()
                                 val recent = history.takeLast(10)
@@ -311,7 +311,7 @@ class TradingRepository @Inject constructor(
     fun getLatestIndicators(pair: CurrencyPair): TechnicalIndicators? {
         val candles = getCandles(pair)
         return if (candles.size >= minCandlesForSignal)
-            signalGenerator.calculator.calculateIndicators(candles)
+            indicatorsCalculator.calculateIndicators(candles)
         else null
     }
 
