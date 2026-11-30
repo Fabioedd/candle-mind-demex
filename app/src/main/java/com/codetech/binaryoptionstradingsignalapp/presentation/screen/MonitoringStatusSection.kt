@@ -121,55 +121,36 @@ fun PairStatusCard(status: PairStatus) {
             
             status.lastCandle?.let { candle ->
                 Spacer(modifier = Modifier.height(8.dp))
-                
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
                         Text(
-                            text = "Price",
+                            "Preço",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = String.format("%.5f", candle.close),
+                            String.format("%.5f", candle.close),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
                     }
-                    
-                    status.lastIndicators?.let { indicators ->
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "RSI",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = indicators.rsi.toInt().toString(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = when {
-                                    indicators.rsi > 70 -> Color.Red
-                                    indicators.rsi < 30 -> Color.Green
-                                    else -> MaterialTheme.colorScheme.onSurface
-                                }
-                            )
-                        }
-                        
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "ADX",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = indicators.adx.toInt().toString(),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+                    Column(horizontalAlignment = Alignment.End) {
+                        val panel = status.lastStrategyPanel
+                        Text(
+                            panel?.strategyName ?: "Painel Lua",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            panel?.indicators?.joinToString("  ") { "${it.name}: ${it.value}" }
+                                ?.ifBlank { "Aguardando dados do script" }
+                                ?: "Script sem função panel(candles)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
             }
