@@ -65,6 +65,9 @@ class TradingViewModel @Inject constructor(
     
     private var monitoringJob: Job? = null
     private var catalogSyncJob: Job? = null
+    private var reconnectJob: Job? = null
+    @Volatile private var savedBullxEmail: String? = null
+    @Volatile private var savedBullxPassword: String? = null
     private val maxSignalHistory = 20
     private val statsPrefs = appContext.getSharedPreferences("simulated_signal_stats", Context.MODE_PRIVATE)
     private val trackedSignals = mutableSetOf<String>()
@@ -244,63 +247,98 @@ class TradingViewModel @Inject constructor(
     }
 
     fun connectBullx(email: String, password: String) {
+        savedBullxEmail = email.trim()
+        savedBullxPassword = password
+        reconnectJob?.cancel()
+        reconnectJob = null
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    bullxStatus = "Conectando à Bullx...",
-                    error = null,
-                    isBullxConnected = false,
-                    isMonitoring = false
-                )
-            }
-            try {
-                withContext(Dispatchers.IO) {
-                    repository.connectBullx(email.trim(), password)
-                }
-                // A cada nova conexão bem-sucedida, iniciar um placar de sessão zerado.
-                resultJobs.values.toList().forEach { it.cancel() }
-                resultJobs.clear()
-                trackedSignals.clear()
-                statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).apply()
-                _uiState.update {
-                    it.copy(
+            var retryDelay = 5_000L
+            _uiState.update { it.copy(
+                bullxStatus = "Conectando à BullX...",
+                error = null,
+                isBullxConnected = false
+            ) }
+            while (true) {
+                try {
+                    withContext(Dispatchers.IO) {
+                        repository.connectBullx(email.trim(), password)
+                    }
+                    _uiState.update { it.copy(
                         isBullxConnected = true,
-                        bullxStatus = "Bullx conectada • análise M5 ativa",
+                        bullxStatus = "BullX conectada • análise M5 ativa",
                         openPairs = repository.getOpenPairs(),
                         closedPairs = repository.getClosedPairs(),
-                        wins = 0,
-                        losses = 0,
-                        pendingResults = 0,
-                        currentSignal = null,
-                        previousSignal = null,
-                        signalHistory = emptyList(),
                         error = null
-                    )
-                }
-                // Monitoring starts in its own guarded coroutine. A transient
-                // market-feed error must never crash the login screen/process.
-                startMonitoring()
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                BullxDiagnostics.log(
-                    "ERRO tratado no ViewModel: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}."
-                )
-                _uiState.update {
-                    it.copy(
+                    ) }
+                    BullxDiagnostics.log("Conexão BullX estabelecida. Monitoramento contínuo e recuperação automática habilitados.")
+                    startMonitoring()
+                    startAutomaticReconnect(email.trim(), password)
+                    return@launch
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    BullxDiagnostics.log("Conexão inicial falhou; nova tentativa em ${retryDelay / 1000}s: ${error.message ?: error.javaClass.simpleName}")
+                    _uiState.update { it.copy(
                         isBullxConnected = false,
-                        isMonitoring = false,
-                        bullxStatus = "Falha na conexão",
-                        openPairs = emptyList(),
+                        bullxStatus = "Sem conexão • tentando novamente em ${retryDelay / 1000}s",
+                        error = "Não foi possível conectar. O DEMEX continuará tentando automaticamente."
+                    ) }
+                    delay(retryDelay)
+                    retryDelay = (retryDelay * 2).coerceAtMost(60_000L)
+                }
+            }
+        }
+    }
+
+    private fun startAutomaticReconnect(email: String, password: String) {
+        reconnectJob?.cancel()
+        reconnectJob = viewModelScope.launch {
+            var retryDelay = 5_000L
+            while (true) {
+                delay(2_000L)
+                if (repository.getBullxStatus() == BullxReadOnlyClient.Status.CONNECTED &&
+                    _uiState.value.isBullxConnected) {
+                    retryDelay = 5_000L
+                    continue
+                }
+                _uiState.update { it.copy(
+                    isBullxConnected = false,
+                    bullxStatus = "Conexão perdida • reconectando...",
+                    error = null
+                ) }
+                try {
+                    BullxDiagnostics.log("Reconexão automática BullX iniciada; tentativa em andamento.")
+                    withContext(Dispatchers.IO) { repository.connectBullx(email, password) }
+                    _uiState.update { it.copy(
+                        isBullxConnected = true,
+                        bullxStatus = "BullX reconectada • análise M5 retomada",
+                        openPairs = repository.getOpenPairs(),
                         closedPairs = repository.getClosedPairs(),
-                        error = error.message ?: "Não foi possível conectar à Bullx."
-                    )
+                        error = null
+                    ) }
+                    BullxDiagnostics.log("BullX reconectada; histórico e sinais da sessão preservados.")
+                    retryDelay = 5_000L
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    BullxDiagnostics.log("Reconexão BullX falhou; próxima tentativa em ${retryDelay / 1000}s: ${error.message ?: error.javaClass.simpleName}")
+                    _uiState.update { it.copy(
+                        isBullxConnected = false,
+                        bullxStatus = "Sem conexão • nova tentativa em ${retryDelay / 1000}s",
+                        error = null
+                    ) }
+                    delay(retryDelay)
+                    retryDelay = (retryDelay * 2).coerceAtMost(60_000L)
                 }
             }
         }
     }
 
     fun disconnectBullx() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        savedBullxEmail = null
+        savedBullxPassword = null
         stopMonitoring()
         repository.disconnectBullx()
         _uiState.update { it.copy(isBullxConnected = false, isMonitoring = false, openPairs = emptyList(), closedPairs = emptyList(), pairStatuses = emptyMap(), bullxStatus = "Desconectado") }
