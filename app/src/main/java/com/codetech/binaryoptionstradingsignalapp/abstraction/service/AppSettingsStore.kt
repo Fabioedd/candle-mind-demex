@@ -35,6 +35,11 @@ class AppSettingsStore(context: Context) {
         scripts.edit().putString("primary_script", primary).putBoolean("primary_enabled", primaryEnabled)
             .putString("secondary_script", secondary).putBoolean("secondary_enabled", secondaryEnabled).apply()
     }
+    // Preferência persistida; não envia ordens sem adaptador oficial validado.
+    fun isAutoExecutionRequested(): Boolean = scripts.getBoolean("auto_execution_requested", false)
+    fun saveAutoExecutionRequested(enabled: Boolean) {
+        scripts.edit().putBoolean("auto_execution_requested", enabled).apply()
+    }
     fun telegramToken(): String = secrets.getString("bot_token", "") ?: ""
     fun telegramChatId(): String = secrets.getString("chat_id", "") ?: ""
     fun saveTelegram(token: String, chatId: String) {
