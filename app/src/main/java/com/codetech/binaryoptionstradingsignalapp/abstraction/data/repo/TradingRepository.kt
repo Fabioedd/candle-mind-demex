@@ -64,7 +64,7 @@ class TradingRepository @Inject constructor(
         val key = "${signal.pair.name}|${signal.type}|${signal.entryTime}"
         synchronized(pendingSignalExpiries) { pendingSignalExpiries.remove(key) }
     }
-    private val maxHistorySize = 500
+    private val maxHistorySize = 300
     @Volatile private var bullxClient: BullxReadOnlyClient? = null
     @Volatile private var bullxConnected = false
     @Volatile private var bullxStatus: BullxReadOnlyClient.Status = BullxReadOnlyClient.Status.DISCONNECTED
@@ -176,7 +176,7 @@ class TradingRepository @Inject constructor(
 
     private val minCandlesForSignal = 1
     private val updateIntervalMs = 1_000L
-    private val digitalCatalogRefreshIntervalMs = 60_000L
+    private val digitalCatalogRefreshIntervalMs = 300_000L
     private val tag = "TradingRepo"
 
     @RequiresApi(Build.VERSION_CODES.O)
