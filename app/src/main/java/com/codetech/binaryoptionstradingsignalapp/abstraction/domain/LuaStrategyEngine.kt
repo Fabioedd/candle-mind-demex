@@ -16,6 +16,14 @@ data class LuaDecision(
     val panel: StrategyPanelData?
 )
 
+data class StrategyBacktest(
+    val wins: Int,
+    val losses: Int
+) {
+    val trades: Int get() = wins + losses
+    val accuracy: Double get() = if (trades == 0) 0.0 else wins * 100.0 / trades
+}
+
 class LuaStrategyEngine {
     companion object {
         const val DEFAULT_SCRIPT = ""
@@ -143,6 +151,54 @@ class LuaStrategyEngine {
     fun analyze(script: String, candles: List<Candle>, onRejected: (String) -> Unit = {}): LuaDecision? {
         val execution = execute(script, candles, onRejected)
         return execution.decision.takeIf { it.type != SignalType.NONE }
+    }
+
+
+    /**
+     * Replays the exact configured Lua strategy on closed historical M5 candles.
+     * A decision made at candle i is settled on candle i+1, matching one-candle
+     * (five-minute) expiry. Only historical signals in the current candidate's
+     * direction are counted. The forming candle must never be passed here.
+     */
+    fun backtest(
+        closedCandles: List<Candle>,
+        targetType: SignalType,
+        primaryScript: String,
+        primaryEnabled: Boolean,
+        secondaryScript: String,
+        secondaryEnabled: Boolean,
+        minimumTrades: Int = 20,
+        maximumSamples: Int = 120
+    ): StrategyBacktest? {
+        if (targetType == SignalType.NONE || closedCandles.size < 202) return null
+        val ordered = closedCandles.sortedBy { it.timestamp }
+        val firstIndex = maxOf(200, ordered.size - maximumSamples - 1)
+        var wins = 0
+        var losses = 0
+
+        for (index in firstIndex until ordered.lastIndex) {
+            val decision = runCatching {
+                combine(
+                    candles = ordered.subList(0, index + 1),
+                    primaryScript = primaryScript,
+                    primaryEnabled = primaryEnabled,
+                    secondaryScript = secondaryScript,
+                    secondaryEnabled = secondaryEnabled
+                )
+            }.getOrNull() ?: continue
+
+            if (decision.type != targetType) continue
+            val expiryCandle = ordered[index + 1]
+            val isWin = when (targetType) {
+                SignalType.BUY -> expiryCandle.close > expiryCandle.open
+                SignalType.SELL -> expiryCandle.close < expiryCandle.open
+                SignalType.NONE -> false
+            }
+            if (isWin) wins++ else losses++
+        }
+
+        val result = StrategyBacktest(wins, losses)
+        return result.takeIf { it.trades >= minimumTrades }
     }
 
     fun inspect(script: String, candles: List<Candle>): StrategyPanelData? {
