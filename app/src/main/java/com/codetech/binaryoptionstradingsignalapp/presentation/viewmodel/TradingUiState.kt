@@ -151,10 +151,14 @@ class TradingViewModel @Inject constructor(
         val formatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
         val entry = signal.entryTime.format(formatter)
         val expiry = signal.entryTime.plusMinutes(signal.expiryMinutes.toLong()).format(formatter)
+        val backtestLine = signal.backtestAccuracy?.let {
+            "\nBacktest histórico: " + String.format(java.util.Locale.US, "%.1f", it) +
+                "% (" + signal.backtestTrades + " operações)"
+        } ?: ""
         val message = "SINAL DEMEX M5\nAtivo: " + signal.pair.displayName +
             "\nDireção: " + direction + "\nEntrada: " + entry +
             "\nExpiração: " + signal.expiryMinutes + " minutos (até " + expiry + ")" +
-            "\nConfluência: " + signal.confidence + "/100\n" + signal.reason
+            "\nPontuação técnica: " + signal.confidence + "/100" + backtestLine + "\n" + signal.reason
         viewModelScope.launch {
             telegramNotifier.send(state.telegramToken, state.telegramChatId, message).onFailure { error ->
                 _uiState.update { current -> current.copy(telegramStatus = "Falha ao enviar sinal: " + (error.message ?: "erro")) }
