@@ -180,14 +180,12 @@ class LuaStrategyEngine {
     fun backtest(
         closedCandles: List<Candle>,
         targetType: SignalType,
-        primaryScript: String,
-        primaryEnabled: Boolean,
-        secondaryScript: String,
-        secondaryEnabled: Boolean,
-        minimumTrades: Int = 20,
-        maximumSamples: Int = 120
+        script: String,
+        enabled: Boolean,
+        minimumTrades: Int = 1,
+        maximumSamples: Int = 250
     ): StrategyBacktest? {
-        if (targetType == SignalType.NONE || closedCandles.size < 202) return null
+        if (!enabled || targetType == SignalType.NONE || closedCandles.size < 202) return null
         val ordered = closedCandles.sortedBy { it.timestamp }
         val firstIndex = maxOf(200, ordered.size - maximumSamples - 1)
         var wins = 0
@@ -195,13 +193,7 @@ class LuaStrategyEngine {
 
         for (index in firstIndex until ordered.lastIndex) {
             val decision = runCatching {
-                combine(
-                    candles = ordered.subList(0, index + 1),
-                    primaryScript = primaryScript,
-                    primaryEnabled = primaryEnabled,
-                    secondaryScript = secondaryScript,
-                    secondaryEnabled = secondaryEnabled
-                )
+                analyze(script, ordered.subList(0, index + 1))
             }.getOrNull() ?: continue
 
             if (decision.type != targetType) continue
@@ -225,73 +217,22 @@ class LuaStrategyEngine {
 
     fun combine(
         candles: List<Candle>,
-        primaryScript: String,
-        primaryEnabled: Boolean,
-        secondaryScript: String,
-        secondaryEnabled: Boolean,
+        script: String,
+        enabled: Boolean,
         previewMode: Boolean = false,
         onRejected: (String) -> Unit = {}
     ): LuaDecision? {
-        if (!primaryEnabled && !secondaryEnabled) {
-            onRejected("Nenhum script está ativado.")
+        if (!enabled) {
+            onRejected("Script 1 está desativado.")
             return null
         }
-        val runScript: (String, List<Candle>, (String) -> Unit) -> LuaDecision? =
-            { script, inputCandles, rejected ->
-                if (previewMode) preview(script, inputCandles, onRejected = rejected)
-                else analyze(script, inputCandles, onRejected = rejected)
-            }
-        val first = if (primaryEnabled) runScript(primaryScript, candles) {
-            onRejected("Script 1: $it")
-        } ?: return null else null
-        val second = if (secondaryEnabled) runScript(secondaryScript, candles) {
-            onRejected("Script 2: $it")
-        } ?: return null else null
-        if (first != null && second != null && first.type != second.type) {
-            onRejected("Scripts discordam: Script 1=${first.type}; Script 2=${second.type}.")
-            return null
-        }
-        val selected = first ?: second ?: return null
-        val panels = listOfNotNull(first?.panel, second?.panel)
-        val mergedPanel = when (panels.size) {
-            0 -> null
-            1 -> panels.first()
-            else -> StrategyPanelData(
-                strategyName = "Script 1 + Script 2",
-                scriptNames = panels.flatMap { it.scriptNames },
-                indicators = panels.flatMap { it.indicators },
-                rules = panels.flatMap { it.rules },
-                status = "Os dois scripts ativos forneceram os dados do painel"
-            )
-        }
-        val confidence = if (first != null && second != null) minOf(first.confidence, second.confidence) else selected.confidence
-        val reason = if (first != null && second != null)
-            "Script 1 + Script 2 confirmaram ${if (selected.type == SignalType.BUY) "CALL" else "PUT"} | ${first.reason} | ${second.reason}"
-        else selected.reason
-        return selected.copy(confidence = confidence, reason = reason, panel = mergedPanel)
+        return if (previewMode) preview(script, candles, onRejected) else analyze(script, candles, onRejected)
     }
 
     fun inspectConfigured(
         candles: List<Candle>,
-        primaryScript: String,
-        primaryEnabled: Boolean,
-        secondaryScript: String,
-        secondaryEnabled: Boolean
-    ): StrategyPanelData? {
-        val panels = buildList {
-            if (primaryEnabled) inspect(primaryScript, candles)?.let { add(it) }
-            if (secondaryEnabled) inspect(secondaryScript, candles)?.let { add(it) }
-        }
-        return when (panels.size) {
-            0 -> null
-            1 -> panels.first()
-            else -> StrategyPanelData(
-                "Script 1 + Script 2",
-                panels.flatMap { it.scriptNames },
-                panels.flatMap { it.indicators },
-                panels.flatMap { it.rules },
-                "Painel combinado dos dois scripts ativos"
-            )
-        }
-    }
+        script: String,
+        enabled: Boolean
+    ): StrategyPanelData? = if (enabled) inspect(script, candles) else null
+
 }

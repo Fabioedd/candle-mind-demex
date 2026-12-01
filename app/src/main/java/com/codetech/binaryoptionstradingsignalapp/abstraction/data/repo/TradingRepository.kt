@@ -50,14 +50,10 @@ class TradingRepository @Inject constructor(
     private val pendingSignalExpiries = mutableMapOf<String, Long>()
     @Volatile private var primaryScript: String = ""
     @Volatile private var primaryScriptEnabled: Boolean = false
-    @Volatile private var secondaryScript: String = ""
-    @Volatile private var secondaryScriptEnabled: Boolean = false
 
-    fun configureStrategies(primary: String, primaryEnabled: Boolean, secondary: String, secondaryEnabled: Boolean) {
-        primaryScript = primary
-        primaryScriptEnabled = primaryEnabled
-        secondaryScript = secondary
-        secondaryScriptEnabled = secondaryEnabled
+    fun configureStrategy(script: String, enabled: Boolean) {
+        primaryScript = script
+        primaryScriptEnabled = enabled
     }
 
     fun completePendingSignal(signal: TradingSignal) {
@@ -254,8 +250,9 @@ class TradingRepository @Inject constructor(
                         val decision = withContext(Dispatchers.Default) {
                             runCatching {
                                 luaStrategyEngine.combine(
-                                    history, primaryScript, primaryScriptEnabled,
-                                    secondaryScript, secondaryScriptEnabled,
+                                    candles = history,
+                                    script = primaryScript,
+                                    enabled = primaryScriptEnabled,
                                     previewMode = true
                                 )
                             }.getOrNull()
@@ -284,14 +281,16 @@ class TradingRepository @Inject constructor(
                         val decision = withContext(Dispatchers.Default) {
                             runCatching {
                                 luaStrategyEngine.combine(
-                                    history, primaryScript, primaryScriptEnabled,
-                                    secondaryScript, secondaryScriptEnabled,
+                                    candles = history,
+                                    script = primaryScript,
+                                    enabled = primaryScriptEnabled,
                                     previewMode = true
                                 )
                             }.getOrNull()
                         }
-                        if (decision == null) candidateDecisions.remove(pair)
-                        else {
+                        if (decision != null) {
+                            // Mantém o último candidato válido mesmo que o gatilho oscile
+                            // durante a formação da vela; um novo sinal válido o substitui.
                             candidateDecisions[pair] = decision
                             BullxDiagnostics.log("CANDIDATO M5: ${pair.displayName} ${decision.type}; gatilho Lua identificado na vela em formação.")
                         }
@@ -307,39 +306,37 @@ class TradingRepository @Inject constructor(
                             candle.timestamp + 300_000L - now in 1L..30_000L
                         } == true
                     }
-                    BullxDiagnostics.log("BACKTEST M5 iniciado: ${candidates.size} ativo(s) candidato(s); histórico-alvo=500 candles; mínimo=20 operações por ativo.")
+                    BullxDiagnostics.log("BACKTEST M5 iniciado: ${candidates.size} ativo(s) candidato(s); histórico disponível de até 500 candles; amostra flexível.")
 
                     val scored = withContext(Dispatchers.Default) {
-                        candidates.mapNotNull { (pair, decision) ->
-                            // O último candle ainda está em formação; nunca entra no backtest.
+                        candidates.map { (pair, decision) ->
+                            // O candle atual está em formação e fica fora do backtest.
                             val closedHistory = getCandles(pair).dropLast(1)
                             val result = luaStrategyEngine.backtest(
                                 closedCandles = closedHistory,
                                 targetType = decision.type,
-                                primaryScript = primaryScript,
-                                primaryEnabled = primaryScriptEnabled,
-                                secondaryScript = secondaryScript,
-                                secondaryEnabled = secondaryScriptEnabled,
-                                minimumTrades = 20,
-                                maximumSamples = 120
+                                script = primaryScript,
+                                enabled = primaryScriptEnabled,
+                                minimumTrades = 1,
+                                maximumSamples = 250
                             )
                             if (result == null) {
-                                BullxDiagnostics.log("BACKTEST INSUFICIENTE: ${pair.displayName} ${decision.type}; necessário mínimo de 20 sinais históricos válidos na mesma direção.")
-                                null
+                                BullxDiagnostics.log("BACKTEST SEM AMOSTRA SUFICIENTE: ${pair.displayName} ${decision.type}; candidato mantido para não bloquear o sinal do Script 1.")
                             } else {
-                                BullxDiagnostics.log("BACKTEST: ${pair.displayName} ${decision.type}; WIN=${result.wins}; LOSS=${result.losses}; assertividade=${"%.1f".format(java.util.Locale.US, result.accuracy)}%.")
-                                Triple(pair, decision, result)
+                                BullxDiagnostics.log("BACKTEST: ${pair.displayName} ${decision.type}; WIN=${result.wins}; LOSS=${result.losses}; assertividade=${"%.1f".format(java.util.Locale.US, result.accuracy)}%; amostra=${result.trades}.")
                             }
+                            Triple(pair, decision, result)
                         }
                     }
 
                     val best = scored.maxWithOrNull(
-                        compareBy<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.StrategyBacktest>> { it.third.accuracy }
-                            .thenBy { it.third.trades }
+                        compareBy<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.StrategyBacktest?>> { it.third?.accuracy ?: -1.0 }
+                            .thenBy { it.third?.trades ?: 0 }
+                            .thenBy { it.second.confidence }
                     )
 
                     if (best == null) {
-                        BullxDiagnostics.log("CICLO M5 SEM SINAL: nenhum candidato atingiu o mínimo de 20 operações no backtest.")
+                        BullxDiagnostics.log("CICLO M5 SEM SINAL: o Script 1 não identificou candidato válido na janela de confirmação.")
                     } else {
                         val (pair, decision, result) = best
                         val candle = getCandles(pair).lastOrNull()
@@ -358,19 +355,20 @@ class TradingRepository @Inject constructor(
                             timestamp = nowLocal,
                             strategyPanel = decision.panel,
                             marketCondition = condition,
-                            reason = decision.reason + " | Backtest histórico: ${"%.1f".format(java.util.Locale.US, result.accuracy)}% (${result.trades} operações; WIN ${result.wins}/LOSS ${result.losses}).",
+                            reason = decision.reason + " | " + (result?.let { "Backtest histórico: ${"%.1f".format(java.util.Locale.US, it.accuracy)}% (${it.trades} operações; WIN ${it.wins}/LOSS ${it.losses})." } ?: "Backtest histórico: amostra insuficiente para calcular assertividade; sinal mantido pelo Script 1."),
                             expiryMinutes = 5,
                             entryTime = entry,
-                            backtestAccuracy = result.accuracy,
-                            backtestTrades = result.trades
+                            backtestAccuracy = result?.accuracy,
+                            backtestTrades = result?.trades ?: 0
                         )
                         val signalKey = "${signal.pair.name}|${signal.type}|${signal.entryTime}"
                         val expiryMillis = signal.entryTime.atZone(java.time.ZoneId.systemDefault())
                             .toInstant().toEpochMilli() + signal.expiryMinutes * 60_000L
                         synchronized(pendingSignalExpiries) { pendingSignalExpiries[signalKey] = expiryMillis }
                         lastGlobalSignalBucket = currentBucket
-                        Log.i(tag, "MELHOR SINAL DO BACKTEST: ${pair.name} ${signal.type}; assertividade=${"%.1f".format(java.util.Locale.US, result.accuracy)}%; amostra=${result.trades}.")
-                        BullxDiagnostics.log("SINAL ESCOLHIDO E ENVIADO: ${pair.displayName} ${signal.type}; backtest=${"%.1f".format(java.util.Locale.US, result.accuracy)}%; operações=${result.trades}.")
+                        val backtestLog = result?.let { "backtest=${"%.1f".format(java.util.Locale.US, it.accuracy)}%; operações=${it.trades}" } ?: "backtest sem amostra suficiente"
+                        Log.i(tag, "MELHOR SINAL DO SCRIPT 1: ${pair.name} ${signal.type}; $backtestLog.")
+                        BullxDiagnostics.log("SINAL ESCOLHIDO E ENVIADO: ${pair.displayName} ${signal.type}; $backtestLog.")
                         emit(signal)
                     }
                 }
@@ -384,7 +382,7 @@ class TradingRepository @Inject constructor(
     }
 
     fun getLatestStrategyPanel(pair: CurrencyPair) = luaStrategyEngine.inspectConfigured(
-        getCandles(pair), primaryScript, primaryScriptEnabled, secondaryScript, secondaryScriptEnabled
+        getCandles(pair), primaryScript, primaryScriptEnabled
     )
 
     /** Reset anti-repeat/pending signal state for a fresh analysis, keeping live candle history. */

@@ -28,12 +28,14 @@ class AppSettingsStore(context: Context) {
         }
         return saved
     }
-    fun loadSecondaryScript(): String = scripts.getString("secondary_script", "") ?: ""
     fun isPrimaryEnabled(): Boolean = scripts.getBoolean("primary_enabled", false)
-    fun isSecondaryEnabled(): Boolean = scripts.getBoolean("secondary_enabled", false)
-    fun saveScripts(primary: String, primaryEnabled: Boolean, secondary: String, secondaryEnabled: Boolean) {
-        scripts.edit().putString("primary_script", primary).putBoolean("primary_enabled", primaryEnabled)
-            .putString("secondary_script", secondary).putBoolean("secondary_enabled", secondaryEnabled).apply()
+    fun savePrimaryScript(script: String, enabled: Boolean) {
+        scripts.edit()
+            .putString("primary_script", script)
+            .putBoolean("primary_enabled", enabled)
+            .remove("secondary_script")
+            .remove("secondary_enabled")
+            .apply()
     }
     fun telegramToken(): String = secrets.getString("bot_token", "") ?: ""
     fun telegramChatId(): String = secrets.getString("chat_id", "") ?: ""

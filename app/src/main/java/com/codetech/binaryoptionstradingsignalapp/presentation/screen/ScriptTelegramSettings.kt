@@ -28,23 +28,29 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScriptTelegramSettings(
-    primaryScript: String, primaryEnabled: Boolean, secondaryScript: String, secondaryEnabled: Boolean,
-    telegramToken: String, telegramChatId: String, telegramStatus: String,
-    onPrimaryScriptChange: (String) -> Unit, onPrimaryEnabledChange: (Boolean) -> Unit,
-    onSecondaryScriptChange: (String) -> Unit, onSecondaryEnabledChange: (Boolean) -> Unit,
-    onTelegramTokenChange: (String) -> Unit, onTelegramChatIdChange: (String) -> Unit,
-    onSave: () -> Unit, onTestTelegram: () -> Unit
+    primaryScript: String,
+    primaryEnabled: Boolean,
+    telegramToken: String,
+    telegramChatId: String,
+    telegramStatus: String,
+    onPrimaryScriptChange: (String) -> Unit,
+    onPrimaryEnabledChange: (Boolean) -> Unit,
+    onTelegramTokenChange: (String) -> Unit,
+    onTelegramChatIdChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onTestTelegram: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            Text("ESTRATÉGIAS LUA", style = MaterialTheme.typography.titleMedium)
-            Text("Ative um script ou os dois. Com ambos ativos, só passa sinal quando os dois indicarem a mesma direção.")
+            Text("ESTRATÉGIA LUA", style = MaterialTheme.typography.titleMedium)
+            Text("O DEMEX utiliza exclusivamente o Script 1 para identificar CALL e PUT.")
             TabRow(selectedTabIndex = selectedTab) {
                 Tab(selectedTab == 0, { selectedTab = 0 }, text = { Text("SCRIPT 1") })
-                Tab(selectedTab == 1, { selectedTab = 1 }, text = { Text("SCRIPT 2") })
-                Tab(selectedTab == 2, { selectedTab = 2 }, text = { Text("TELEGRAM") })
+                Tab(selectedTab == 1, { selectedTab = 1 }, text = { Text("TELEGRAM") })
             }
             when (selectedTab) {
                 0 -> {
@@ -52,22 +58,30 @@ fun ScriptTelegramSettings(
                         Checkbox(primaryEnabled, onPrimaryEnabledChange)
                         Text("Ativar Script 1", Modifier.padding(top = 12.dp))
                     }
-                    OutlinedTextField(primaryScript, onPrimaryScriptChange, Modifier.fillMaxWidth().heightIn(min = 220.dp),
-                        label = { Text("Código Lua — estratégia principal") }, minLines = 10)
-                }
-                1 -> {
-                    Row {
-                        Checkbox(secondaryEnabled, onSecondaryEnabledChange)
-                        Text("Ativar Script 2 (confluência)", Modifier.padding(top = 12.dp))
-                    }
-                    OutlinedTextField(secondaryScript, onSecondaryScriptChange, Modifier.fillMaxWidth().heightIn(min = 220.dp),
-                        label = { Text("Código Lua — estratégia de confirmação") }, minLines = 10)
+                    OutlinedTextField(
+                        primaryScript,
+                        onPrimaryScriptChange,
+                        Modifier.fillMaxWidth().heightIn(min = 220.dp),
+                        label = { Text("Código Lua — estratégia principal") },
+                        minLines = 10
+                    )
                 }
                 else -> {
-                    OutlinedTextField(telegramToken, onTelegramTokenChange, Modifier.fillMaxWidth(),
-                        label = { Text("Token do bot Telegram") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                    OutlinedTextField(telegramChatId, onTelegramChatIdChange, Modifier.fillMaxWidth(),
-                        label = { Text("Chat ID") }, singleLine = true)
+                    OutlinedTextField(
+                        telegramToken,
+                        onTelegramTokenChange,
+                        Modifier.fillMaxWidth(),
+                        label = { Text("Token do bot Telegram") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        telegramChatId,
+                        onTelegramChatIdChange,
+                        Modifier.fillMaxWidth(),
+                        label = { Text("Chat ID") },
+                        singleLine = true
+                    )
                     Text(telegramStatus, style = MaterialTheme.typography.bodySmall)
                     Button(onClick = onTestTelegram, Modifier.fillMaxWidth()) { Text("TESTAR TELEGRAM") }
                 }

@@ -47,8 +47,6 @@ data class TradingUiState(
     val isBullxConnected: Boolean = false,
     val primaryScript: String = "",
     val primaryScriptEnabled: Boolean = false,
-    val secondaryScript: String = "",
-    val secondaryScriptEnabled: Boolean = false,
     val telegramToken: String = "",
     val telegramChatId: String = "",
     val telegramStatus: String = "Telegram ainda não configurado"
@@ -80,16 +78,12 @@ class TradingViewModel @Inject constructor(
 
     init {
         val primary = settingsStore.loadPrimaryScript()
-        val secondary = settingsStore.loadSecondaryScript()
         val primaryEnabled = settingsStore.isPrimaryEnabled()
-        val secondaryEnabled = settingsStore.isSecondaryEnabled()
-        repository.configureStrategies(primary, primaryEnabled, secondary, secondaryEnabled)
+        repository.configureStrategy(primary, primaryEnabled)
         statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).apply()
         _uiState.update { it.copy(
             primaryScript = primary,
             primaryScriptEnabled = primaryEnabled,
-            secondaryScript = secondary,
-            secondaryScriptEnabled = secondaryEnabled,
             telegramToken = settingsStore.telegramToken(),
             telegramChatId = settingsStore.telegramChatId(),
             wins = 0,
@@ -99,8 +93,6 @@ class TradingViewModel @Inject constructor(
 
     fun updatePrimaryScript(value: String) { _uiState.update { it.copy(primaryScript = value) } }
     fun updatePrimaryEnabled(value: Boolean) { _uiState.update { it.copy(primaryScriptEnabled = value) } }
-    fun updateSecondaryScript(value: String) { _uiState.update { it.copy(secondaryScript = value) } }
-    fun updateSecondaryEnabled(value: Boolean) { _uiState.update { it.copy(secondaryScriptEnabled = value) } }
     fun updateTelegramToken(value: String) { _uiState.update { it.copy(telegramToken = value) } }
     fun updateTelegramChatId(value: String) { _uiState.update { it.copy(telegramChatId = value) } }
 
@@ -110,13 +102,9 @@ class TradingViewModel @Inject constructor(
             _uiState.update { it.copy(error = "O Script 1 está ativo, mas o código Lua está vazio.") }
             return
         }
-        if (state.secondaryScriptEnabled && state.secondaryScript.isBlank()) {
-            _uiState.update { it.copy(error = "O Script 2 está ativo, mas o código Lua está vazio.") }
-            return
-        }
-        settingsStore.saveScripts(state.primaryScript, state.primaryScriptEnabled, state.secondaryScript, state.secondaryScriptEnabled)
+        settingsStore.savePrimaryScript(state.primaryScript, state.primaryScriptEnabled)
         settingsStore.saveTelegram(state.telegramToken, state.telegramChatId)
-        repository.configureStrategies(state.primaryScript, state.primaryScriptEnabled, state.secondaryScript, state.secondaryScriptEnabled)
+        repository.configureStrategy(state.primaryScript, state.primaryScriptEnabled)
         _uiState.update {
             it.copy(
                 telegramStatus = if (state.telegramToken.isBlank() || state.telegramChatId.isBlank())
