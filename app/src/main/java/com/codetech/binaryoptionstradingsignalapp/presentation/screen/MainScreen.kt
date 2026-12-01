@@ -213,6 +213,14 @@ fun MainScreen(
                     }
                 }
 
+                Text(
+                    "${uiState.openPairs.size} ativos OTC separados • máximo 80",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+
                 ControlButtons(
                     isMonitoring = false,
                     onStartMonitoring = { viewModel.startMonitoring(resetSession = true) },
@@ -235,7 +243,7 @@ fun MainScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "${uiState.openPairs.size} ativo(s) aberto(s) em análise • ${uiState.closedPairs.size} fechado(s) • M5",
+                            "${uiState.openPairs.size} ativos OTC separados • limite máximo 80 • M5",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -247,20 +255,6 @@ fun MainScreen(
                     )
                 }
 
-                Text(
-                    "ABERTOS: " + uiState.openPairs.joinToString(", ") { it.displayName },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 2
-                )
-                Text(
-                    "FECHADOS/SUSPENSOS: " + uiState.closedPairs.joinToString(", ") { it.displayName }.ifBlank { "nenhum" },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2
-                )
 
 
                 // Dois sinais do mesmo tamanho: o anterior à esquerda e o mais novo à direita.
@@ -331,10 +325,6 @@ fun MainScreen(
                         onDismiss = { viewModel.clearError() }
                     )
                 }
-
-                MonitoringStatusSection(
-                    pairStatuses = uiState.pairStatuses.values.toList()
-                )
 
                 ControlButtons(
                     isMonitoring = true,
