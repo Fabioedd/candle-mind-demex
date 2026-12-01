@@ -20,6 +20,9 @@ data class TradingSignal(
     val expiryMinutes: Int = 5, // M5 expiry
     val entryTime: LocalDateTime = timestamp.withSecond(0).withNano(0)
         .withMinute(0).plusMinutes(((timestamp.minute / 5) + 1) * 5L)
+    ,
+    val backtestAccuracy: Double? = null,
+    val backtestTrades: Int = 0
 ) {
     @RequiresApi(Build.VERSION_CODES.O)
     fun isValid(): Boolean {
