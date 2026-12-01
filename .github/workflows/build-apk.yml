@@ -3,6 +3,8 @@ name: Build APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [ main, master ]
   push:
     branches: [ main, master, 'feature/bullx-readonly-connection', 'feature/foreground-monitoring-and-apk-optimization', 'feature/m5-preanalysis-backtest-ranking', 'feature/lua-aware-preview-backtest-only' ]
 
