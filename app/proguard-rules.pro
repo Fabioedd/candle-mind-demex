@@ -19,3 +19,6 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# LuaJ loads parts of its runtime dynamically; keep its public runtime classes intact.
+-keep class org.luaj.vm2.** { *; }
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
