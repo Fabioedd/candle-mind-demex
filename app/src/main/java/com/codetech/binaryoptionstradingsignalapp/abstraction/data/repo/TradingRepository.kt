@@ -300,7 +300,11 @@ class TradingRepository @Inject constructor(
                 // de cada um e envia assim que a comparação terminar.
                 if (currentBucket != null && millisToClose in 1L..30_000L && backtestBucket != currentBucket) {
                     backtestBucket = currentBucket
-                    val candidates = candidateDecisions.toMap()
+                    val candidates = candidateDecisions.filter { (pair, _) ->
+                        pair in availablePairs && getCandles(pair).lastOrNull()?.let { candle ->
+                            candle.timestamp + 300_000L - now in 1L..30_000L
+                        } == true
+                    }
                     BullxDiagnostics.log("BACKTEST M5 iniciado: ${candidates.size} ativo(s) candidato(s); histórico-alvo=500 candles; mínimo=20 operações por ativo.")
 
                     val scored = withContext(Dispatchers.Default) {
