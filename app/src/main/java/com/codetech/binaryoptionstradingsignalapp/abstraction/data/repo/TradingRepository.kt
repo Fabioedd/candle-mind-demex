@@ -35,6 +35,8 @@ class TradingRepository @Inject constructor(
     @Volatile private var closedPairs: List<CurrencyPair> = emptyList()
     @Volatile private var pairByAssetCode: Map<String, CurrencyPair> = emptyMap()
     private val lastLiveUpdateByPair = mutableMapOf<CurrencyPair, Long>()
+    private val latestCandleTimestampByPair = java.util.concurrent.ConcurrentHashMap<CurrencyPair, Long>()
+    private val dirtyPairs = mutableSetOf<CurrencyPair>()
     private val liveFeedMaxAgeMs = 360_000L
 
     fun getOpenPairs(): List<CurrencyPair> = openPairs
@@ -64,7 +66,7 @@ class TradingRepository @Inject constructor(
         val key = "${signal.pair.name}|${signal.type}|${signal.entryTime}"
         synchronized(pendingSignalExpiries) { pendingSignalExpiries.remove(key) }
     }
-    private val maxHistorySize = 300
+    private val maxHistorySize = 250
     @Volatile private var bullxClient: BullxReadOnlyClient? = null
     @Volatile private var bullxConnected = false
     @Volatile private var bullxStatus: BullxReadOnlyClient.Status = BullxReadOnlyClient.Status.DISCONNECTED
@@ -117,6 +119,10 @@ class TradingRepository @Inject constructor(
                             "Candles armazenados: ativo=$pair; lote=${converted.size}; histórico local=${history.size}; origem=${if (isLiveUpdate) "AO VIVO" else "HISTÓRICO"}."
                         )
                     }
+                    converted.maxOfOrNull { it.timestamp }?.let { timestamp ->
+                        latestCandleTimestampByPair.merge(pair, timestamp, ::maxOf)
+                    }
+                    if (converted.isNotEmpty()) synchronized(dirtyPairs) { dirtyPairs.add(pair) }
                 }
             },
             onAssets = { open, closed ->
@@ -167,6 +173,8 @@ class TradingRepository @Inject constructor(
         closedPairs = emptyList()
         pairByAssetCode = emptyMap()
         synchronized(lastLiveUpdateByPair) { lastLiveUpdateByPair.clear() }
+        latestCandleTimestampByPair.clear()
+        synchronized(dirtyPairs) { dirtyPairs.clear() }
     }
 
     private fun hasFreshLiveFeed(pair: CurrencyPair, now: Long = System.currentTimeMillis()): Boolean =
@@ -198,6 +206,8 @@ class TradingRepository @Inject constructor(
      */
     @RequiresApi(Build.VERSION_CODES.O)
     fun monitorOpenPairs(): Flow<TradingSignal> = flow {
+        // Prime the event queue once; afterwards analysis runs only for assets whose candles changed.
+        synchronized(dirtyPairs) { dirtyPairs.addAll(openPairs) }
         var lastDigitalCatalogRefresh = 0L
         var activeBucket: Long? = null
         var backtestBucket: Long? = null
@@ -217,8 +227,11 @@ class TradingRepository @Inject constructor(
 
                 val availablePairs = openPairs.filter { pair -> hasFreshLiveFeed(pair, now) }
                 val latestMarketCandleTime = availablePairs.mapNotNull { pair ->
-                    getCandles(pair).lastOrNull()?.timestamp
+                    latestCandleTimestampByPair[pair]
                 }.maxOrNull()
+                val changedPairs = synchronized(dirtyPairs) {
+                    dirtyPairs.toList().also { dirtyPairs.removeAll(it.toSet()) }
+                }
                 val currentBucket = latestMarketCandleTime?.let { (it / 300_000L) * 300_000L }
                 val millisToClose = latestMarketCandleTime?.let { it + 300_000L - now } ?: -1L
 
@@ -240,7 +253,8 @@ class TradingRepository @Inject constructor(
                 // Pré-análise durante a vela inteira: acompanha quais ativos estão
                 // se aproximando de um sinal. Isso nunca envia uma entrada antecipada.
                 if (currentBucket != null && millisToClose > 60_000L) {
-                    val changedPairs = availablePairs.filter { pair ->
+                    val pairsToAnalyze = changedPairs.filter { pair ->
+                        if (pair !in availablePairs) return@filter false
                         val key = fingerprint(pair) ?: return@filter false
                         if (preAnalysisFingerprints[pair] == key) false
                         else {
@@ -248,7 +262,7 @@ class TradingRepository @Inject constructor(
                             true
                         }
                     }
-                    for (pair in changedPairs) {
+                    for (pair in pairsToAnalyze) {
                         val history = getCandles(pair)
                         if (history.isEmpty()) continue
                         val decision = withContext(Dispatchers.Default) {
@@ -267,10 +281,10 @@ class TradingRepository @Inject constructor(
                     }
                 }
 
-                // Janela final completa: assim que faltarem até 60 segundos,
+                // Janela final completa: assim que faltarem até 30 segundos,
                 // reavalia os ativos e guarda apenas decisões Lua atuais.
                 if (currentBucket != null && millisToClose in 30_001L..60_000L) {
-                    val orderedPairs = availablePairs.sortedByDescending { it in preAnalysisDirections }
+                    val orderedPairs = changedPairs.filter { it in availablePairs }.sortedByDescending { it in preAnalysisDirections }
                     for (pair in orderedPairs) {
                         val history = getCandles(pair)
                         val activeCandle = history.lastOrNull() ?: continue
@@ -298,7 +312,7 @@ class TradingRepository @Inject constructor(
 
                 // Assim que a janela dos últimos 60 segundos abrir, congela os
                 // candidatos atuais e inicia o backtest sem esperar os últimos 30s.
-                if (currentBucket != null && millisToClose in 30_001L..60_000L && backtestBucket != currentBucket) {
+                if (currentBucket != null && millisToClose in 1L..30_000L && backtestBucket != currentBucket) {
                     backtestBucket = currentBucket
                     val candidates = candidateDecisions
                         .filter { (pair, _) ->
@@ -310,7 +324,7 @@ class TradingRepository @Inject constructor(
                         .sortedByDescending { it.value.confidence }
                         .take(8)
                         .associate { it.key to it.value }
-                    BullxDiagnostics.log("BACKTEST M5 iniciado imediatamente na janela de 60s: ${candidates.size} candidato(s) priorizados por confiança técnica; histórico fechado, mínimo=20 operações por ativo.")
+                    BullxDiagnostics.log("BACKTEST M5 iniciado imediatamente na janela final de 30s: ${candidates.size} candidato(s) priorizados por confiança técnica; histórico fechado, mínimo=20 operações por ativo.")
 
                     val scored = withContext(Dispatchers.Default) {
                         candidates.mapNotNull { (pair, decision) ->
