@@ -192,9 +192,9 @@ class TradingRepository @Inject constructor(
     /**
      * Repeated M5 cycle:
      * - pre-analyse changing candles during the whole candle (no signal is sent);
-     * - collect confirmed Lua candidates during the first 30 seconds of the final minute;
-     * - backtest only those candidates during the last 30 seconds;
-     * - emit the best historical hit-rate as soon as all candidate tests finish.
+     * - collect confirmed Lua candidates throughout the final 60 seconds;
+     * - start the candidate backtest immediately when that final-minute window opens;
+     * - emit the best validated signal as soon as the comparison finishes, before candle close when processing completes in time.
      */
     @RequiresApi(Build.VERSION_CODES.O)
     fun monitorOpenPairs(): Flow<TradingSignal> = flow {
@@ -267,8 +267,8 @@ class TradingRepository @Inject constructor(
                     }
                 }
 
-                // Primeira metade da janela final: 60s até 30s. Reavalia os
-                // ativos a cada atualização real do candle e guarda só sinais atuais.
+                // Janela final completa: assim que faltarem até 60 segundos,
+                // reavalia os ativos e guarda apenas decisões Lua atuais.
                 if (currentBucket != null && millisToClose in 30_001L..60_000L) {
                     val orderedPairs = availablePairs.sortedByDescending { it in preAnalysisDirections }
                     for (pair in orderedPairs) {
@@ -296,16 +296,21 @@ class TradingRepository @Inject constructor(
                     }
                 }
 
-                // Segunda metade: congela os candidatos, testa o histórico fechado
-                // de cada um e envia assim que a comparação terminar.
-                if (currentBucket != null && millisToClose in 1L..30_000L && backtestBucket != currentBucket) {
+                // Assim que a janela dos últimos 60 segundos abrir, congela os
+                // candidatos atuais e inicia o backtest sem esperar os últimos 30s.
+                if (currentBucket != null && millisToClose in 30_001L..60_000L && backtestBucket != currentBucket) {
                     backtestBucket = currentBucket
-                    val candidates = candidateDecisions.filter { (pair, _) ->
-                        pair in availablePairs && getCandles(pair).lastOrNull()?.let { candle ->
-                            candle.timestamp + 300_000L - now in 1L..30_000L
-                        } == true
-                    }
-                    BullxDiagnostics.log("BACKTEST M5 iniciado: ${candidates.size} ativo(s) candidato(s); histórico-alvo=500 candles; mínimo=20 operações por ativo.")
+                    val candidates = candidateDecisions
+                        .filter { (pair, _) ->
+                            pair in availablePairs && getCandles(pair).lastOrNull()?.let { candle ->
+                                candle.timestamp + 300_000L - now in 30_001L..60_000L
+                            } == true
+                        }
+                        .entries
+                        .sortedByDescending { it.value.confidence }
+                        .take(8)
+                        .associate { it.key to it.value }
+                    BullxDiagnostics.log("BACKTEST M5 iniciado imediatamente na janela de 60s: ${candidates.size} candidato(s) priorizados por confiança técnica; histórico fechado, mínimo=20 operações por ativo.")
 
                     val scored = withContext(Dispatchers.Default) {
                         candidates.mapNotNull { (pair, decision) ->
