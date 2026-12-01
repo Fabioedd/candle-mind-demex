@@ -220,7 +220,7 @@ class LuaStrategyEngine {
 
     fun inspect(script: String, candles: List<Candle>): StrategyPanelData? {
         if (script.isBlank()) return null
-        return runCatching { execute(script, candles) {}.panel }.getOrNull()
+        return runCatching { execute(script, candles, onRejected = {}).panel }.getOrNull()
     }
 
     fun combine(
