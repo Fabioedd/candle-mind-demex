@@ -199,6 +199,7 @@ class TradingRepository @Inject constructor(
         var backtestBucket: Long? = null
         val preAnalysisFingerprints = mutableMapOf<CurrencyPair, String>()
         val preAnalysisDirections = mutableMapOf<CurrencyPair, SignalType>()
+        val preAnalysisDecisions = mutableMapOf<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision>()
         val candidateFingerprints = mutableMapOf<CurrencyPair, String>()
         val candidateDecisions = linkedMapOf<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision>()
 
@@ -223,6 +224,7 @@ class TradingRepository @Inject constructor(
                     backtestBucket = null
                     preAnalysisFingerprints.clear()
                     preAnalysisDirections.clear()
+                    preAnalysisDecisions.clear()
                     candidateFingerprints.clear()
                     candidateDecisions.clear()
                     BullxDiagnostics.log("NOVO CICLO M5: pré-análise contínua iniciada para ${availablePairs.size} ativo(s) com feed recente.")
@@ -257,10 +259,12 @@ class TradingRepository @Inject constructor(
                                 )
                             }.getOrNull()
                         }
-                        if (decision == null) preAnalysisDirections.remove(pair)
-                        else {
+                        if (decision != null) {
+                            // Guarda o último gatilho Lua válido durante a vela inteira.
+                            // Uma oscilação posterior para NONE não apaga esse candidato.
                             preAnalysisDirections[pair] = decision.type
-                            BullxDiagnostics.log("PRÉ-ANÁLISE M5: ${pair.displayName} aproximando-se de ${decision.type}; aguardando janela final para confirmação.")
+                            preAnalysisDecisions[pair] = decision
+                            BullxDiagnostics.log("PRÉ-ANÁLISE M5: ${pair.displayName} aproximando-se de ${decision.type}; candidato provisório guardado para confirmação final.")
                         }
                     }
                 }
@@ -289,10 +293,16 @@ class TradingRepository @Inject constructor(
                             }.getOrNull()
                         }
                         if (decision != null) {
-                            // Mantém o último candidato válido mesmo que o gatilho oscile
-                            // durante a formação da vela; um novo sinal válido o substitui.
+                            // Um gatilho mais recente e válido substitui o anterior.
                             candidateDecisions[pair] = decision
                             BullxDiagnostics.log("CANDIDATO M5: ${pair.displayName} ${decision.type}; gatilho Lua identificado na vela em formação.")
+                        } else {
+                            // Se o gatilho apareceu antes da janela final e depois oscilou
+                            // para NONE, recupera a última pré-análise válida deste candle.
+                            preAnalysisDecisions[pair]?.let { earlierDecision ->
+                                candidateDecisions.putIfAbsent(pair, earlierDecision)
+                                BullxDiagnostics.log("CANDIDATO M5 PRESERVADO: ${pair.displayName} ${earlierDecision.type}; gatilho capturado durante a pré-análise da vela.")
+                            }
                         }
                     }
                 }
