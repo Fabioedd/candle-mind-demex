@@ -285,7 +285,8 @@ class TradingRepository @Inject constructor(
                             runCatching {
                                 luaStrategyEngine.combine(
                                     history, primaryScript, primaryScriptEnabled,
-                                    secondaryScript, secondaryScriptEnabled
+                                    secondaryScript, secondaryScriptEnabled,
+                                    previewMode = true
                                 )
                             }.getOrNull()
                         }
