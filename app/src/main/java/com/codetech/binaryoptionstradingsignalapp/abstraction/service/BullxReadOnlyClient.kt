@@ -70,6 +70,12 @@ class BullxReadOnlyClient(
     @Volatile private var assetsById: Map<Int, MarketAsset> = emptyMap()
     @Volatile private var discoveredOpenAssets: List<MarketAsset> = emptyList()
     @Volatile private var discoveredClosedAssets: List<MarketAsset> = emptyList()
+    private val subscribedAssetIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
+    companion object {
+        private const val MAX_OTC_ASSETS = 80
+        private const val HISTORY_CANDLES = 250
+    }
 
     suspend fun connect(email: String, password: String) {
         require(email.isNotBlank() && password.isNotBlank()) { "Informe e-mail e senha." }
@@ -78,6 +84,7 @@ class BullxReadOnlyClient(
         assetsById = emptyMap()
         discoveredOpenAssets = emptyList()
         discoveredClosedAssets = emptyList()
+        subscribedAssetIds.clear()
         BullxDiagnostics.log("Iniciando conexão automática com o catálogo de ativos Digital da Bullx; período: M5.")
         close()
         onStatus(Status.AUTHENTICATING)
@@ -196,6 +203,7 @@ class BullxReadOnlyClient(
     private fun subscribeAsset(asset: MarketAsset) {
         val ws = socket ?: return
         val activeId = asset.activeId
+        if (!subscribedAssetIds.add(activeId)) return
         BullxDiagnostics.log("Inscrevendo ativo aberto: ${asset.displayName} (ID $activeId), candles M5.")
         ws.send(JSONObject()
             .put("name", "subscribeMessage")
@@ -215,7 +223,7 @@ class BullxReadOnlyClient(
                     .put("split_normalization", true)
                     .put("size", 300)
                     .put("to", System.currentTimeMillis() / 1000)
-                    .put("count", 500)))
+                    .put("count", HISTORY_CANDLES)))
             .put("request_id", "demex-history-$activeId")
             .toString())
     }
@@ -267,6 +275,9 @@ class BullxReadOnlyClient(
                 val item = actives.optJSONObject(key) ?: continue
                 val rawName = item.optString("name").ifBlank { key }
                 val code = rawName.substringAfter('.', rawName)
+                // Keep the scan focused on OTC instruments only.
+                if (!rawName.contains("OTC", ignoreCase = true) &&
+                    !code.contains("OTC", ignoreCase = true)) continue
                 val enabled = item.optBoolean("enabled", false)
                 val suspended = item.optBoolean("is_suspended", false)
                 val schedule = item.optJSONArray("schedule")
@@ -294,17 +305,21 @@ class BullxReadOnlyClient(
                 }
                 val isOpen = enabled && !suspended && inSchedule
                 val asset = MarketAsset(code, code.replace('-', ' ').replace('_', ' '), activeId, isOpen)
-                if (isOpen) open[activeId] = asset else closed[activeId] = asset
+                if (isOpen) {
+                    if (open.size < MAX_OTC_ASSETS) open[activeId] = asset
+                } else if (closed.size < MAX_OTC_ASSETS) {
+                    closed[activeId] = asset
+                }
             }
         }
         val onlyClosed = closed.filterKeys { it !in open }
-        assetsById = closed + open
+        assetsById = open
         discoveredOpenAssets = open.values.toList()
         discoveredClosedAssets = onlyClosed.values.toList()
         BullxDiagnostics.log("Catálogo Bullx: ${discoveredOpenAssets.size} ativo(s) aberto(s), ${discoveredClosedAssets.size} fechado(s)/suspenso(s).")
         onAssets(discoveredOpenAssets, discoveredClosedAssets)
-        // Only subscribe to assets explicitly marked open by the Bullx digital-options catalog.
-        // Closed/suspended assets remain visible in the closed list but receive no candle subscriptions.
+        // Subscribe only to the capped list of open OTC assets. The ID guard
+        // prevents catalog refreshes from requesting the same history repeatedly.
         discoveredOpenAssets.forEach(::subscribeAsset)
         BullxDiagnostics.log("Assinaturas de candles M5 enviadas somente para ${discoveredOpenAssets.size} ativos abertos; ${discoveredClosedAssets.size} fechados/suspensos ignorados.")
         if (open.isEmpty()) BullxDiagnostics.log("Nenhum ativo Digital está aberto neste momento.")
@@ -442,6 +457,7 @@ class BullxReadOnlyClient(
         assetsById = emptyMap()
         discoveredOpenAssets = emptyList()
         discoveredClosedAssets = emptyList()
+        subscribedAssetIds.clear()
         onStatus(Status.DISCONNECTED)
     }
 }
