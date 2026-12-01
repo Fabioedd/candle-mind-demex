@@ -158,7 +158,7 @@ class TradingViewModel @Inject constructor(
         val message = "SINAL DEMEX M5\nAtivo: " + signal.pair.displayName +
             "\nDireção: " + direction + "\nEntrada: " + entry +
             "\nExpiração: " + signal.expiryMinutes + " minutos (até " + expiry + ")" +
-            "\nPontuação técnica: " + signal.confidence + "/100" + backtestLine + "\n" + signal.reason
+            backtestLine + "\n" + signal.reason
         viewModelScope.launch {
             telegramNotifier.send(state.telegramToken, state.telegramChatId, message).onFailure { error ->
                 _uiState.update { current -> current.copy(telegramStatus = "Falha ao enviar sinal: " + (error.message ?: "erro")) }
