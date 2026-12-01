@@ -215,7 +215,7 @@ class BullxReadOnlyClient(
                     .put("split_normalization", true)
                     .put("size", 300)
                     .put("to", System.currentTimeMillis() / 1000)
-                    .put("count", 210)))
+                    .put("count", 500)))
             .put("request_id", "demex-history-$activeId")
             .toString())
     }
