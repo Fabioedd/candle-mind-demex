@@ -22,3 +22,10 @@
 # LuaJ loads parts of its runtime dynamically; keep its public runtime classes intact.
 -keep class org.luaj.vm2.** { *; }
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# Optional LuaJ integrations not shipped on Android: JSR-223 and LuaJC/BCEL.
+# These references are not used by the app's Lua interpreter path.
+-dontwarn javax.script.**
+-dontwarn org.apache.bcel.**
+# Compile-time annotations referenced by the transitive Tink dependency.
+-dontwarn com.google.errorprone.annotations.**
