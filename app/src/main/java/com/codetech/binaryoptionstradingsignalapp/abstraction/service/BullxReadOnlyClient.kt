@@ -73,7 +73,7 @@ class BullxReadOnlyClient(
     private val subscribedAssetIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
     companion object {
-        private const val MAX_OTC_ASSETS = 80
+        private const val MAX_OTC_ASSETS = 20
         private const val HISTORY_CANDLES = 250
     }
 
