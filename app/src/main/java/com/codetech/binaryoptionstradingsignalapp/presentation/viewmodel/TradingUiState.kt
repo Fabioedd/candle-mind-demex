@@ -13,6 +13,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagn
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxReadOnlyClient
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.MonitoringForegroundService
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -384,6 +385,9 @@ class TradingViewModel @Inject constructor(
                     return@launch
                 }
 
+                // Keep the process in foreground while the user-requested monitor runs.
+                MonitoringForegroundService.start(appContext)
+
                 // Não bloquear a tela se o catálogo ainda não chegou ou se,
                 // neste instante, não houver ativos abertos. O repositório
                 // atualiza o conjunto dinamicamente e ignora ativos sem feed M5.
@@ -436,6 +440,7 @@ class TradingViewModel @Inject constructor(
                         BullxDiagnostics.log(
                             "ERRO tratado no monitoramento: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}."
                         )
+                        MonitoringForegroundService.stop(appContext)
                         _uiState.update {
                             it.copy(
                                 isMonitoring = false,
@@ -450,6 +455,7 @@ class TradingViewModel @Inject constructor(
                 BullxDiagnostics.log(
                     "ERRO ao iniciar monitoramento: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}."
                 )
+                MonitoringForegroundService.stop(appContext)
                 _uiState.update {
                     it.copy(
                         isMonitoring = false,
@@ -481,6 +487,7 @@ class TradingViewModel @Inject constructor(
 
     // Stop monitoring all pairs
     fun stopMonitoring() {
+        MonitoringForegroundService.stop(appContext)
         resumeMonitoringAfterReconnect = false
         monitoringJob?.cancel()
         monitoringJob = null

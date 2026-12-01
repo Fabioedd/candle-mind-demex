@@ -1,9 +1,10 @@
 name: Build APK
+# Validate debug and R8-shrunk release outputs for the foreground-monitoring branch.
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master, 'feature/bullx-readonly-connection' ]
+    branches: [ main, master, 'feature/bullx-readonly-connection', 'feature/foreground-monitoring-and-apk-optimization' ]
 
 permissions:
   contents: read
@@ -37,18 +38,27 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
-      - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+      - name: Build debug and optimized release APKs
+        run: ./gradlew --no-daemon assembleDebug assembleRelease
 
       - name: Verify APK
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+          test -s app/build/outputs/apk/release/app-release-unsigned.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Candle-Mind-DEMEX-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload optimized release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Candle-Mind-DEMEX-Release-APK
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 14
