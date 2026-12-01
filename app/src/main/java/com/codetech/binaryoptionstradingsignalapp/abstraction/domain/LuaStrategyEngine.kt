@@ -36,7 +36,7 @@ class LuaStrategyEngine {
 
     private fun toCandleTable(candles: List<Candle>): LuaTable {
         val table = LuaTable()
-        candles.takeLast(210).forEachIndexed { index, candle ->
+        candles.takeLast(500).forEachIndexed { index, candle ->
             val item = LuaTable()
             item.set("open", LuaValue.valueOf(candle.open))
             item.set("high", LuaValue.valueOf(candle.high))
