@@ -88,18 +88,19 @@ class DemexMonitoringCoordinator(
             processedByAsset[asset] = closedCandle.timestamp
 
             val historyThroughClose = candles.filter { it.timestamp <= closedCandle.timestamp }
-            val first = luaEngine.execute(script1, historyThroughClose, "Script 1")
-                .getOrElse {
-                    onStatus("Script 1 falhou em $asset: ${it.message}")
-                    continue
-                }.decision
+            val firstResult = luaEngine.execute(script1, historyThroughClose, "Script 1")
+            if (firstResult.isFailure) {
+                onStatus("Script 1 falhou em $asset: ${firstResult.exceptionOrNull()?.message}")
+                continue
+            }
+            val first = firstResult.getOrThrow().decision
 
             val second = if (script2.isNotBlank()) {
-                luaEngine.execute(script2, historyThroughClose, "Script 2")
-                    .getOrElse {
-                        onStatus("Script 2 falhou em $asset: ${it.message}")
-                        null
-                    }?.decision
+                val secondResult = luaEngine.execute(script2, historyThroughClose, "Script 2")
+                if (secondResult.isFailure) {
+                    onStatus("Script 2 falhou em $asset: ${secondResult.exceptionOrNull()?.message}")
+                    null
+                } else secondResult.getOrThrow().decision
             } else null
 
             val combined = StrategyConfluence.combine(
