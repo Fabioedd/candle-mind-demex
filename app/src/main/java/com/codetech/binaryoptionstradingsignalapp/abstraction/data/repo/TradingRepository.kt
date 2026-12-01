@@ -255,7 +255,8 @@ class TradingRepository @Inject constructor(
                             runCatching {
                                 luaStrategyEngine.combine(
                                     history, primaryScript, primaryScriptEnabled,
-                                    secondaryScript, secondaryScriptEnabled
+                                    secondaryScript, secondaryScriptEnabled,
+                                    previewMode = true
                                 )
                             }.getOrNull()
                         }
@@ -284,14 +285,15 @@ class TradingRepository @Inject constructor(
                             runCatching {
                                 luaStrategyEngine.combine(
                                     history, primaryScript, primaryScriptEnabled,
-                                    secondaryScript, secondaryScriptEnabled
+                                    secondaryScript, secondaryScriptEnabled,
+                                    previewMode = true
                                 )
                             }.getOrNull()
                         }
                         if (decision == null) candidateDecisions.remove(pair)
                         else {
                             candidateDecisions[pair] = decision
-                            BullxDiagnostics.log("CANDIDATO M5: ${pair.displayName} ${decision.type}; pontuação técnica=${decision.confidence}/100.")
+                            BullxDiagnostics.log("CANDIDATO M5: ${pair.displayName} ${decision.type}; gatilho Lua identificado na vela em formação.")
                         }
                     }
                 }
@@ -334,7 +336,6 @@ class TradingRepository @Inject constructor(
                     val best = scored.maxWithOrNull(
                         compareBy<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.StrategyBacktest>> { it.third.accuracy }
                             .thenBy { it.third.trades }
-                            .thenBy { it.second.confidence }
                     )
 
                     if (best == null) {

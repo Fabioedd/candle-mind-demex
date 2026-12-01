@@ -86,7 +86,8 @@ class LuaStrategyEngine {
     private fun execute(
         script: String,
         candles: List<Candle>,
-        onRejected: (String) -> Unit
+        onRejected: (String) -> Unit,
+        preferPreview: Boolean = false
     ): Execution {
         require(script.isNotBlank()) { "O script Lua está vazio." }
         require(script.length <= 50_000) { "O script Lua excede 50 KB." }
@@ -100,8 +101,16 @@ class LuaStrategyEngine {
         val candleTable = toCandleTable(candles)
         val returned = globals.load(script, "demex-strategy").call()
         val module = if (returned.istable()) returned else LuaValue.NIL
+        // Scripts may expose preview(candles) to evaluate a still-forming M5 candle.
+        // Older scripts remain compatible: when preview is absent, analyze(candles)
+        // is executed against the latest live candle snapshot.
+        val previewFunction = if (module.istable() && preferPreview) module.get("preview") else LuaValue.NIL
         val moduleFunction = if (module.istable()) module.get("analyze") else LuaValue.NIL
-        val analyze = if (moduleFunction.isfunction()) moduleFunction else globals.get("analyze")
+        val analyze = when {
+            previewFunction.isfunction() -> previewFunction
+            moduleFunction.isfunction() -> moduleFunction
+            else -> globals.get("analyze")
+        }
         require(analyze.isfunction()) {
             "O script deve retornar uma tabela com analyze(candles) ou declarar function analyze(candles)."
         }
@@ -150,6 +159,14 @@ class LuaStrategyEngine {
 
     fun analyze(script: String, candles: List<Candle>, onRejected: (String) -> Unit = {}): LuaDecision? {
         val execution = execute(script, candles, onRejected)
+        return execution.decision.takeIf { it.type != SignalType.NONE }
+    }
+
+    /** Evaluate the live, still-forming candle. A script can optionally expose
+     * preview(candles) for its own early-warning rules; legacy scripts fall back
+     * to analyze(candles) using the latest live OHLC snapshot. */
+    fun preview(script: String, candles: List<Candle>, onRejected: (String) -> Unit = {}): LuaDecision? {
+        val execution = execute(script, candles, onRejected, preferPreview = true)
         return execution.decision.takeIf { it.type != SignalType.NONE }
     }
 
@@ -203,7 +220,7 @@ class LuaStrategyEngine {
 
     fun inspect(script: String, candles: List<Candle>): StrategyPanelData? {
         if (script.isBlank()) return null
-        return runCatching { execute(script, candles) {}.panel }.getOrNull()
+        return runCatching { execute(script, candles, onRejected = {}).panel }.getOrNull()
     }
 
     fun combine(
@@ -212,16 +229,22 @@ class LuaStrategyEngine {
         primaryEnabled: Boolean,
         secondaryScript: String,
         secondaryEnabled: Boolean,
+        previewMode: Boolean = false,
         onRejected: (String) -> Unit = {}
     ): LuaDecision? {
         if (!primaryEnabled && !secondaryEnabled) {
             onRejected("Nenhum script está ativado.")
             return null
         }
-        val first = if (primaryEnabled) analyze(primaryScript, candles) {
+        val runScript: (String, List<Candle>, (String) -> Unit) -> LuaDecision? =
+            { script, inputCandles, rejected ->
+                if (previewMode) preview(script, inputCandles, onRejected = rejected)
+                else analyze(script, inputCandles, onRejected = rejected)
+            }
+        val first = if (primaryEnabled) runScript(primaryScript, candles) {
             onRejected("Script 1: $it")
         } ?: return null else null
-        val second = if (secondaryEnabled) analyze(secondaryScript, candles) {
+        val second = if (secondaryEnabled) runScript(secondaryScript, candles) {
             onRejected("Script 2: $it")
         } ?: return null else null
         if (first != null && second != null && first.type != second.type) {

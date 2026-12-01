@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -156,28 +155,6 @@ fun SignalAlertCard(
                 
                 Spacer(modifier = Modifier.height(12.dp))
                 
-                // Confidence
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "PONTUAÇÃO TÉCNICA: ${signal.confidence}/100",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    LinearProgressIndicator(
-                        progress = { signal.confidence / 100f },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = Color.White,
-                        trackColor = Color.White.copy(alpha = 0.3f),
-                    )
-                }
                 if (signal.backtestAccuracy != null) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -231,7 +208,7 @@ fun SignalAlertCard(
                 
                 // Reason
                 Text(
-                    text = "Pontuação de confluência; não representa probabilidade comprovada de vitória. ${signal.reason}",
+                    text = signal.reason,
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.9f)
                 )
