@@ -238,8 +238,8 @@ class LuaStrategyEngine {
         }
         val runScript: (String, List<Candle>, (String) -> Unit) -> LuaDecision? =
             { script, inputCandles, rejected ->
-                if (previewMode) preview(script, inputCandles, rejected)
-                else analyze(script, inputCandles, rejected)
+                if (previewMode) preview(script, inputCandles, onRejected = rejected)
+                else analyze(script, inputCandles, onRejected = rejected)
             }
         val first = if (primaryEnabled) runScript(primaryScript, candles) {
             onRejected("Script 1: $it")
