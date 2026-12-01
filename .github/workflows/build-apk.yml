@@ -1,4 +1,5 @@
 name: Build APK
+# Validate debug and R8-shrunk release outputs for the foreground-monitoring branch.
 
 on:
   workflow_dispatch:
