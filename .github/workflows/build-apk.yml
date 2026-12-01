@@ -3,7 +3,7 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master, 'feature/bullx-readonly-connection' ]
+    branches: [ main, master, 'feature/bullx-readonly-connection', 'feature/**' ]
 
 permissions:
   contents: read
