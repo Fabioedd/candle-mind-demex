@@ -178,7 +178,16 @@ fun SignalAlertCard(
                         trackColor = Color.White.copy(alpha = 0.3f),
                     )
                 }
-                
+                if (signal.backtestAccuracy != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "BACKTEST HISTÓRICO: ${String.format("%.1f", signal.backtestAccuracy)}% • ${signal.backtestTrades} operações",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(12.dp))
                 
                 // Dynamic indicators supplied by the active Lua script.
