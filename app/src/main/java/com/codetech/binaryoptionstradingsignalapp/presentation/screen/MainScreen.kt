@@ -169,7 +169,7 @@ fun MainScreen(
                                 onClick = { viewModel.connectBullx(bullxEmail, bullxPassword, rememberBullxLogin) },
                                 enabled = bullxEmail.isNotBlank() && bullxPassword.isNotBlank(),
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("CONECTAR E ANALISAR ATIVOS ABERTOS") }
+                            ) { Text("CONECTAR E SEPARAR ATIVOS OTC") }
                         } else {
                             Text("A conexão está ativa para leitura de preços. Nenhuma operação será enviada.")
                             Button(onClick = { viewModel.disconnectBullx() }, modifier = Modifier.fillMaxWidth()) {
