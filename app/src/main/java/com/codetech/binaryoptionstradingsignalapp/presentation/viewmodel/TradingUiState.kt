@@ -50,7 +50,8 @@ data class TradingUiState(
     val secondaryScriptEnabled: Boolean = false,
     val telegramToken: String = "",
     val telegramChatId: String = "",
-    val telegramStatus: String = "Telegram ainda não configurado"
+    val telegramStatus: String = "Telegram ainda não configurado",
+    val autoExecutionRequested: Boolean = false
 )
 
 @HiltViewModel
@@ -91,6 +92,7 @@ class TradingViewModel @Inject constructor(
             secondaryScriptEnabled = secondaryEnabled,
             telegramToken = settingsStore.telegramToken(),
             telegramChatId = settingsStore.telegramChatId(),
+            autoExecutionRequested = settingsStore.isAutoExecutionRequested(),
             wins = 0,
             losses = 0,
         ) }
@@ -102,6 +104,11 @@ class TradingViewModel @Inject constructor(
     fun updateSecondaryEnabled(value: Boolean) { _uiState.update { it.copy(secondaryScriptEnabled = value) } }
     fun updateTelegramToken(value: String) { _uiState.update { it.copy(telegramToken = value) } }
     fun updateTelegramChatId(value: String) { _uiState.update { it.copy(telegramChatId = value) } }
+
+    fun updateAutoExecutionRequested(value: Boolean) {
+        settingsStore.saveAutoExecutionRequested(value)
+        _uiState.update { it.copy(autoExecutionRequested = value) }
+    }
 
     fun saveSettings() {
         val state = _uiState.value
