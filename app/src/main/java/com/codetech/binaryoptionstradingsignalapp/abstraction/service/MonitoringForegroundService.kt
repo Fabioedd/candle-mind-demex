@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import com.codetech.binaryoptionstradingsignalapp.R
 import com.codetech.binaryoptionstradingsignalapp.presentation.MainActivity
 
 /**
@@ -27,15 +26,9 @@ class MonitoringForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-
         // Must be called immediately after a foreground-service start request.
         startForeground(NOTIFICATION_ID, buildNotification())
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -82,8 +75,6 @@ class MonitoringForegroundService : Service() {
     companion object {
         private const val CHANNEL_ID = "demex_monitoring"
         private const val NOTIFICATION_ID = 2401
-        private const val ACTION_STOP = "com.codetech.demex.action.STOP_MONITORING"
-
         fun start(context: Context) {
             val intent = Intent(context, MonitoringForegroundService::class.java)
             ContextCompat.startForegroundService(context, intent)
