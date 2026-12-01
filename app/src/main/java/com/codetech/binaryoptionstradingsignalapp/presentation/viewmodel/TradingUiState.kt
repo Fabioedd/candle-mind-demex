@@ -487,6 +487,7 @@ class TradingViewModel @Inject constructor(
 
     // Stop monitoring all pairs
     fun stopMonitoring() {
+        MonitoringForegroundService.stop(appContext)
         resumeMonitoringAfterReconnect = false
         monitoringJob?.cancel()
         monitoringJob = null
