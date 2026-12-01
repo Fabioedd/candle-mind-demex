@@ -290,8 +290,7 @@ class TradingViewModel @Inject constructor(
                         closedPairs = repository.getClosedPairs(),
                         error = null
                     ) }
-                    BullxDiagnostics.log("Conexão BullX estabelecida. Monitoramento contínuo e recuperação automática habilitados.")
-                    startMonitoring()
+                    BullxDiagnostics.log("Conexão BullX estabelecida. Etapa CONECTAR concluída: catálogo de ativos separado; scripts Lua, backtest e monitoramento permanecem parados até o usuário iniciar MONITORAMENTO.")
                     startAutomaticReconnect(email.trim(), password)
                     return@launch
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
