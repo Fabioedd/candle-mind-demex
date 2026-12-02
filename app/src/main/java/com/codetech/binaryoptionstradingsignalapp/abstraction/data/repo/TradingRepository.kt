@@ -221,8 +221,8 @@ class TradingRepository @Inject constructor(
 
     /**
      * DEMEX pre-signal-first cycle for M5 and M15:
-     * Start scanning when 90 seconds remain. Every newly found pre-signal
-     * immediately starts its own directional backtest. At 30 seconds to close,
+     * Scan for pre-signals from 90 seconds down to 60 seconds remaining. Every found pre-signal
+     * immediately starts its own directional backtest. Stop scanning at 60 seconds; at 30 seconds to close,
      * rank completed tests and revalidate each candidate in rank order.
      * Only currently open assets with a fresh live feed are eligible.
      */
@@ -261,8 +261,9 @@ class TradingRepository @Inject constructor(
                     val latestMarketCandleTime = availablePairs.mapNotNull { latestCandleTimestampByPair[it] }.maxOrNull()
                     val currentBucket = latestMarketCandleTime?.let { (it / intervalMs) * intervalMs }
                     val millisToClose = currentBucket?.let { it + intervalMs - now } ?: -1L
+                    val scanStopRemainingMs = 60_000L
                     val inScanWindow = currentBucket != null &&
-                        millisToClose in (deliveryWindowMs + 1)..scanStartRemainingMs
+                        millisToClose in (scanStopRemainingMs + 1)..scanStartRemainingMs
                     val inDeliveryWindow = currentBucket != null && millisToClose in 1L..deliveryWindowMs
                     val changedPairs = synchronized(dirtyPairs) {
                         dirtyPairs.toList().also { dirtyPairs.removeAll(it.toSet()) }
@@ -289,12 +290,12 @@ class TradingRepository @Inject constructor(
                         attemptedBacktestKeys.clear()
                         completedBacktests.clear()
                         BullxDiagnostics.log(
-                            "NOVO CICLO ${timeframe.label}: aguardando faltar 1min30s para iniciar varredura e backtests simultâneos."
+                            "NOVO CICLO ${timeframe.label}: varredura de pré-sinais inicia faltando 1min30s; encerra faltando 1min; backtests direcionais seguem até a janela de entrega."
                         )
                     }
 
-                    // Scan all currently available assets during the final 90-to-30 seconds.
-                    // Each pre-signal starts its own backtest immediately; scanning continues.
+                    // Scan all currently available assets during the final 90-to-60 seconds.
+                    // Each pre-signal starts its own backtest immediately; scanning stops with 60 seconds remaining.
                     if (inScanWindow && currentBucket != null) {
                         val scanPairs = (changedPairs + availablePairs).distinct()
                         for (pair in scanPairs) {
