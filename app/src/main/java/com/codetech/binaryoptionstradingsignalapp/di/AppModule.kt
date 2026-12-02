@@ -6,6 +6,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSetting
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AlphaVantageService
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.repo.TradingRepository
+import com.codetech.binaryoptionstradingsignalapp.abstraction.data.repo.BacktestMemoryStore
 import com.codetech.binaryoptionstradingsignalapp.abstraction.simulator.MarketDataSimulator
 import dagger.Module
 import dagger.Provides
@@ -40,9 +41,10 @@ object AppModule {
     fun provideTradingRepository(
         apiService: AlphaVantageService,
         simulator: MarketDataSimulator,
-        luaStrategyEngine: LuaStrategyEngine
+        luaStrategyEngine: LuaStrategyEngine,
+        backtestMemory: BacktestMemoryStore
     ): TradingRepository {
-        return TradingRepository(apiService, simulator, luaStrategyEngine)
+        return TradingRepository(apiService, simulator, luaStrategyEngine, backtestMemory)
     }
 
     @Provides
