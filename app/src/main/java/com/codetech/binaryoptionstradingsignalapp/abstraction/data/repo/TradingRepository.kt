@@ -323,7 +323,11 @@ class TradingRepository @Inject constructor(
                                         secondaryScript = "",
                                         secondaryEnabled = false,
                                         minimumTrades = 10,
-                                        maximumSamples = 120
+                                        maximumSamples = 120,
+                                        shouldContinue = {
+                                            bullxConnected &&
+                                                currentBucket + intervalMs - System.currentTimeMillis() > 60_000L
+                                        }
                                     )
                                 }.getOrElse { error ->
                                     BullxDiagnostics.log("ERRO BACKTEST ${pair.displayName} ${direction.name}: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}.")
