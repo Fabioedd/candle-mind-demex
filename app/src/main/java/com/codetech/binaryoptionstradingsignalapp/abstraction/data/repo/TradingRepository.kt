@@ -328,7 +328,7 @@ class TradingRepository @Inject constructor(
                                 val closedHistory = getCandles(pair).dropLast(1)
                                 if (closedHistory.size < 321) continue
 
-                                val result = runCatching {
+                                val backtestOutcome = runCatching {
                                     luaStrategyEngine.backtest(
                                         closedCandles = closedHistory,
                                         targetType = direction,
@@ -343,13 +343,19 @@ class TradingRepository @Inject constructor(
                                                 currentBucket + intervalMs - System.currentTimeMillis() > backtestCutoffMs
                                         }
                                     )
-                                }.getOrElse { error ->
+                                }
+                                val result = backtestOutcome.getOrElse { error ->
                                     BullxDiagnostics.log("ERRO BACKTEST ${pair.displayName} ${direction.name}: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}.")
                                     null
                                 }
 
-                                if (result != null && currentBucket + intervalMs - System.currentTimeMillis() > backtestCutoffMs) {
+                                // Count every successfully completed backtest execution, even
+                                // when it produced fewer than the minimum trades for ranking.
+                                if (backtestOutcome.isSuccess &&
+                                    currentBucket + intervalMs - System.currentTimeMillis() > backtestCutoffMs
+                                ) {
                                     _completedBacktests.value = _completedBacktests.value + 1
+                                    BullxDiagnostics.log("CONTADOR BACKTEST: ${_completedBacktests.value} concluído(s) nesta vela.")
                                 }
                                 if (result != null && result.trades > 0) {
                                     backtestMemory.put(
