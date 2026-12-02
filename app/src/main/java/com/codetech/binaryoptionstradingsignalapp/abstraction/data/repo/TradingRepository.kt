@@ -272,9 +272,9 @@ class TradingRepository @Inject constructor(
                     }
                 }
 
-                // A seleção e o backtest começam quando faltam no máximo 30 segundos.
-                // Somente os três candidatos mais fortes seguem para o backtest.
-                if (currentBucket != null && millisToClose in 1L..30_000L && backtestBucket != currentBucket) {
+                // A seleção e o backtest começam quando faltam no máximo 60 segundos,
+                // tanto no M5 quanto no M15. Até dez candidatos seguem para o backtest.
+                if (currentBucket != null && millisToClose in 1L..60_000L && backtestBucket != currentBucket) {
                     val shortlist = candidates.entries
                         .filter { (pair, _) ->
                             pair in availablePairs && getCandles(pair).lastOrNull()?.let { candle ->
@@ -282,10 +282,10 @@ class TradingRepository @Inject constructor(
                             } == true
                         }
                         .sortedByDescending { it.value.confidence }
-                        .take(3)
+                        .take(10)
                     if (shortlist.isNotEmpty()) backtestBucket = currentBucket
 
-                    if (shortlist.isNotEmpty()) BullxDiagnostics.log("BACKTEST ${timeframe.label}: ${shortlist.size} candidato(s); limite=3; janela histórica=210 sinais; confirmação em até 30 segundos.")
+                    if (shortlist.isNotEmpty()) BullxDiagnostics.log("BACKTEST ${timeframe.label}: ${shortlist.size} candidato(s); limite=10; janela histórica=210 sinais por ativo; confirmação em até 60 segundos.")
                     val scored = withContext(Dispatchers.Default) {
                         shortlist.mapNotNull { (pair, decision) ->
                             val closedHistory = getCandles(pair).dropLast(1)
@@ -317,7 +317,7 @@ class TradingRepository @Inject constructor(
 
                     if (best == null) {
                         if (shortlist.isNotEmpty()) {
-                            BullxDiagnostics.log("CICLO ${timeframe.label} SEM SINAL: nenhum dos três candidatos apresentou amostra válida no backtest de 210 sinais.")
+                            BullxDiagnostics.log("CICLO ${timeframe.label} SEM SINAL: nenhum dos candidatos apresentou amostra válida no backtest de 210 sinais.")
                         }
                     } else if (System.currentTimeMillis() >= currentBucket + intervalMs) {
                         BullxDiagnostics.log("SINAL CANCELADO: o backtest terminou depois do fechamento da vela; nenhum sinal atrasado será enviado.")
