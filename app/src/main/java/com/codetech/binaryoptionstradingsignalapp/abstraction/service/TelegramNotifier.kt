@@ -19,6 +19,7 @@ class TelegramNotifier {
                 require(chatId.isNotBlank()) { "Informe o Chat ID do Telegram." }
                 val url = "https://api.telegram.org/bot${token.trim()}/sendMessage"
                 val body = FormBody.Builder().add("chat_id", chatId.trim()).add("text", message)
+                    .add("parse_mode", "HTML")
                     .add("disable_web_page_preview", "true").build()
                 val request = Request.Builder().url(url).post(body).build()
                 client.newCall(request).execute().use { response ->
