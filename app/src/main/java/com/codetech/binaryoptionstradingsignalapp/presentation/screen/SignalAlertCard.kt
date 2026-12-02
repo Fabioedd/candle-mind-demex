@@ -129,7 +129,7 @@ fun SignalAlertCard(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = signal.type.name,
+                            text = if (signal.type == SignalType.BUY) "COMPRA" else "VENDA",
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -149,7 +149,7 @@ fun SignalAlertCard(
                 )
                 
                 Text(
-                    text = "Price: ${String.format("%.5f", signal.price)}",
+                    text = "Preço de referência: ${String.format("%.5f", signal.price)}",
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White.copy(alpha = 0.9f)
                 )
@@ -162,7 +162,7 @@ fun SignalAlertCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "PONTUAÇÃO TÉCNICA: ${signal.confidence}/100",
+                        text = "ASSERTIVIDADE DO BACKTEST: ${signal.backtestAccuracy?.let { String.format("%.1f", it) } ?: signal.confidence.toString()}%",
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                         color = Color.White
@@ -181,7 +181,7 @@ fun SignalAlertCard(
                 if (signal.backtestAccuracy != null) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "BACKTEST HISTÓRICO: ${String.format("%.1f", signal.backtestAccuracy)}% • ${signal.backtestTrades} operações",
+                        text = "AMOSTRA: ${signal.backtestTrades} operações históricas",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
@@ -231,7 +231,7 @@ fun SignalAlertCard(
                 
                 // Reason
                 Text(
-                    text = "Pontuação de confluência; não representa probabilidade comprovada de vitória. ${signal.reason}",
+                    text = signal.reason,
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.9f)
                 )
@@ -240,7 +240,7 @@ fun SignalAlertCard(
                 
                 // Scheduled M5 entry and live countdown
                 Text(
-                    text = "ENTRADA PREVISTA M5: $entryTimeText",
+                    text = "ENTRADA PREVISTA ${signal.timeframe.label}: $entryTimeText",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
@@ -268,7 +268,7 @@ fun SignalAlertCard(
                         color = Color.White.copy(alpha = 0.8f)
                     )
                     Text(
-                        text = "Expiry: M${signal.expiryMinutes}",
+                        text = "Expiração: ${signal.expiryMinutes} min",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
