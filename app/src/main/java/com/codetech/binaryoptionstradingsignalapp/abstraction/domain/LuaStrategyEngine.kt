@@ -86,7 +86,8 @@ class LuaStrategyEngine {
     private fun execute(
         script: String,
         candles: List<Candle>,
-        onRejected: (String) -> Unit
+        onRejected: (String) -> Unit,
+        preferPreview: Boolean = false
     ): Execution {
         require(script.isNotBlank()) { "O script Lua está vazio." }
         require(script.length <= 50_000) { "O script Lua excede 50 KB." }
@@ -100,10 +101,12 @@ class LuaStrategyEngine {
         val candleTable = toCandleTable(candles)
         val returned = globals.load(script, "demex-strategy").call()
         val module = if (returned.istable()) returned else LuaValue.NIL
-        val moduleFunction = if (module.istable()) module.get("analyze") else LuaValue.NIL
-        val analyze = if (moduleFunction.isfunction()) moduleFunction else globals.get("analyze")
+        val previewFunction = if (preferPreview && module.istable()) module.get("preview") else LuaValue.NIL
+        val analyzeFunction = if (module.istable()) module.get("analyze") else LuaValue.NIL
+        val selectedFunction = if (previewFunction.isfunction()) previewFunction else analyzeFunction
+        val analyze = if (selectedFunction.isfunction()) selectedFunction else globals.get("analyze")
         require(analyze.isfunction()) {
-            "O script deve retornar uma tabela com analyze(candles) ou declarar function analyze(candles)."
+            "O script deve retornar uma tabela com analyze(candles), opcionalmente preview(candles), ou declarar function analyze(candles)."
         }
 
         val result = analyze.call(candleTable)
@@ -150,6 +153,12 @@ class LuaStrategyEngine {
 
     fun analyze(script: String, candles: List<Candle>, onRejected: (String) -> Unit = {}): LuaDecision? {
         val execution = execute(script, candles, onRejected)
+        return execution.decision.takeIf { it.type != SignalType.NONE }
+    }
+
+    /** Uses the strategy's optional preview(candles) for an in-progress candle. */
+    fun preview(script: String, candles: List<Candle>, onRejected: (String) -> Unit = {}): LuaDecision? {
+        val execution = execute(script, candles, onRejected, preferPreview = true)
         return execution.decision.takeIf { it.type != SignalType.NONE }
     }
 
