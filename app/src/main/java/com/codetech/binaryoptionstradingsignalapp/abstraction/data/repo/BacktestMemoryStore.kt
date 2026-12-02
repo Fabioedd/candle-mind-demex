@@ -1,6 +1,7 @@
 package com.codetech.binaryoptionstradingsignalapp.abstraction.data.repo
 
 import android.content.Context
+import android.util.AtomicFile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -10,8 +11,8 @@ import javax.inject.Singleton
 
 /**
  * Private persistent cache for completed historical backtests.
- * The in-memory map is the fast working copy; JSON is atomically replaced
- * after each completed result so a process restart does not lose progress.
+ * RAM is the fast working copy; AtomicFile keeps the same JSON file safe
+ * across process termination or an interrupted write.
  */
 @Singleton
 class BacktestMemoryStore @Inject constructor(
@@ -30,6 +31,7 @@ class BacktestMemoryStore @Inject constructor(
     )
 
     private val file = File(File(context.filesDir, "demex"), "demex_backtest.json")
+    private val atomicFile = AtomicFile(file)
     private val lock = Any()
     private val entries = linkedMapOf<String, Entry>()
     @Volatile private var loaded = false
@@ -67,6 +69,7 @@ class BacktestMemoryStore @Inject constructor(
         }.onFailure {
             // A corrupt/old cache must never prevent the live monitor from starting.
             entries.clear()
+            android.util.Log.e("BacktestMemory", "Cache inválido; iniciando memória vazia.", it)
         }
         loaded = true
     }
@@ -74,13 +77,6 @@ class BacktestMemoryStore @Inject constructor(
     fun get(pair: String, direction: String, timeframe: String, strategyKey: String): Entry? {
         load()
         return synchronized(lock) { entries[key(pair, direction, timeframe, strategyKey)] }
-    }
-
-    fun snapshot(timeframe: String, strategyKey: String): List<Entry> {
-        load()
-        return synchronized(lock) {
-            entries.values.filter { it.timeframe == timeframe && it.strategyKey == strategyKey }.toList()
-        }
     }
 
     fun put(entry: Entry) {
@@ -91,14 +87,15 @@ class BacktestMemoryStore @Inject constructor(
         }
     }
 
-    /** Rewrites the same JSON file using a temp file + rename to avoid partial writes. */
+    /** Rewrites the same private JSON file atomically. */
     fun flush() {
         load()
         synchronized(lock) { writeLocked() }
     }
 
     private fun writeLocked() {
-        runCatching {
+        var stream: java.io.FileOutputStream? = null
+        try {
             file.parentFile?.mkdirs()
             val results = JSONArray()
             entries.values.forEach { entry ->
@@ -119,17 +116,13 @@ class BacktestMemoryStore @Inject constructor(
                 put("updated_at", System.currentTimeMillis())
                 put("results", results)
             }
-            val temp = File(file.parentFile, file.name + ".tmp")
-            temp.writeText(root.toString())
-            if (file.exists() && !file.delete()) {
-                throw IllegalStateException("Não foi possível substituir o arquivo de memória do backtest.")
-            }
-            if (!temp.renameTo(file)) {
-                temp.copyTo(file, overwrite = true)
-                temp.delete()
-            }
-        }.onFailure {
-            android.util.Log.e("BacktestMemory", "Falha ao salvar memória persistente do backtest", it)
+            stream = atomicFile.startWrite()
+            stream.write(root.toString().toByteArray(Charsets.UTF_8))
+            atomicFile.finishWrite(stream)
+            stream = null
+        } catch (error: Exception) {
+            if (stream != null) atomicFile.failWrite(stream)
+            android.util.Log.e("BacktestMemory", "Falha ao salvar memória persistente do backtest", error)
         }
     }
 }
