@@ -384,17 +384,14 @@ fun MainScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                "${uiState.completedBacktests}",
+                                "${uiState.startedBacktests}",
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text("BACKTESTS FINALIZADOS", fontWeight = FontWeight.Bold)
+                            Text("BACKTESTS INICIADOS", fontWeight = FontWeight.Bold)
                             Text(
-                                if (uiState.selectedTimeframe == TradingTimeframe.M5)
-                                    "Pré-sinais • 4:00–4:30 da vela"
-                                else
-                                    "Pré-sinais • 14:00–14:30 da vela",
+                                "Finalizados: ${uiState.completedBacktests} • começam ao detectar cada pré-sinal",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
