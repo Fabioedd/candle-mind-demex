@@ -38,7 +38,7 @@ class TradingRepository @Inject constructor(
     private val lastLiveUpdateByPair = mutableMapOf<CurrencyPair, Long>()
     private val latestCandleTimestampByPair = java.util.concurrent.ConcurrentHashMap<CurrencyPair, Long>()
     private val dirtyPairs = mutableSetOf<CurrencyPair>()
-    private val liveFeedMaxAgeMs = 360_000L
+    private val liveFeedMaxAgeMs: Long get() = maxOf(360_000L, timeframe.intervalMillis * 2)
 
     fun getOpenPairs(): List<CurrencyPair> = openPairs
     fun getClosedPairs(): List<CurrencyPair> = closedPairs
@@ -49,7 +49,7 @@ class TradingRepository @Inject constructor(
     }
     @Volatile private var lastGlobalSignalBucket: Long? = null
     // Cada sinal mantém seu próprio vencimento; uma nova entrada é liberada
-    // quando todos os sinais ativos estiverem a 60 segundos ou menos do fim.
+    // o sinal anterior precisa expirar antes de uma nova entrada no mesmo ativo.
     private val pendingSignalExpiries = mutableMapOf<String, Long>()
     @Volatile private var primaryScript: String = ""
     @Volatile private var primaryScriptEnabled: Boolean = false
@@ -204,7 +204,7 @@ class TradingRepository @Inject constructor(
     fun getCandles(pair: CurrencyPair): List<Candle> = synchronized(candleHistory) { candleHistory[pair]?.toList() ?: emptyList() }
 
     /**
-     * Repeated M5 cycle:
+     * Repeated selected-timeframe cycle:
      * - pre-analyse changing candles during the whole candle (no signal is sent);
      * - collect confirmed Lua candidates throughout the final 60 seconds;
      * - start the candidate backtest immediately when that final-minute window opens;
