@@ -405,8 +405,8 @@ class TradingRepository @Inject constructor(
                                 .thenBy { it.third.trades }
                         )
 
-                        signalSentBucket = currentBucket
                         if (best != null) {
+                            signalSentBucket = currentBucket
                             val (pair, decision, cached) = best
                             val candle = getCandles(pair).lastOrNull()
                             val signalTime = LocalDateTime.now()
@@ -439,8 +439,9 @@ class TradingRepository @Inject constructor(
                             lastGlobalSignalBucket = currentBucket
                             BullxDiagnostics.log("MELHOR SINAL ${timeframe.label}: ${pair.displayName} ${decision.type}; backtest=${"%.1f".format(java.util.Locale.US, cached.accuracy)}%; amostra=${cached.trades}; candidatos válidos=${candidates.size}.")
                             emit(signal)
-                        } else {
-                            BullxDiagnostics.log("SEM SINAL: nenhum ativo tinha simultaneamente pré-sinal Lua válido e backtest concluído para a mesma direção.")
+                        } else if (millisToClose <= 2_000L) {
+                            signalSentBucket = currentBucket
+                            BullxDiagnostics.log("SEM SINAL: terminou a janela de entrega sem ativo com pré-sinal Lua válido e backtest concluído para a mesma direção.")
                         }
                         // Persist the latest snapshot after the signal decision; all
                         // completed tests have already been committed incrementally.
