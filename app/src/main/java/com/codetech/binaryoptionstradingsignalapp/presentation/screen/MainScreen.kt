@@ -341,6 +341,32 @@ fun MainScreen(
                     }
                 }
 
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            "${uiState.completedBacktests}",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("BACKTESTS REALIZADOS NESTA VELA", fontWeight = FontWeight.Bold)
+                        Text(
+                            if (uiState.selectedTimeframe == TradingTimeframe.M5)
+                                "Contagem durante os primeiros 4 minutos"
+                            else
+                                "Contagem durante os primeiros 10 minutos",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
                 // Dois sinais do mesmo tamanho: o anterior à esquerda e o mais novo à direita.
                 if (uiState.previousSignal != null || uiState.currentSignal != null) {
                     Row(
