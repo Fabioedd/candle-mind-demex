@@ -1,6 +1,7 @@
 package com.codetech.binaryoptionstradingsignalapp.presentation.screen
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -48,7 +49,7 @@ fun ScriptTelegramSettings(
                 Tab(selectedTab == 1, { selectedTab = 1 }, text = { Text("TELEGRAM") })
             }
             if (selectedTab == 0) {
-                androidx.compose.material3.Row {
+                Row {
                     androidx.compose.material3.Checkbox(primaryEnabled, onPrimaryEnabledChange)
                     Text("Ativar Script 1", Modifier.padding(top = 12.dp))
                 }
