@@ -27,6 +27,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -199,6 +202,8 @@ class TradingRepository @Inject constructor(
     private val updateIntervalMs = 1_000L
     private val digitalCatalogRefreshIntervalMs = 300_000L
     private val tag = "TradingRepo"
+    private val _completedBacktests = MutableStateFlow(0)
+    val completedBacktests: StateFlow<Int> = _completedBacktests.asStateFlow()
 
     @RequiresApi(Build.VERSION_CODES.O)
     suspend fun initializePair(pair: CurrencyPair) {
@@ -245,8 +250,8 @@ class TradingRepository @Inject constructor(
                     val currentBucket = latestMarketCandleTime?.let { (it / intervalMs) * intervalMs }
                     val millisToClose = currentBucket?.let { it + intervalMs - now } ?: -1L
                     val backtestCutoffMs = if (timeframe == TradingTimeframe.M15) 5 * 60_000L else 60_000L
-                    val preSignalStartMs = if (timeframe == TradingTimeframe.M15) 5 * 60_000L else 60_000L
-                    val preSignalEndMs = if (timeframe == TradingTimeframe.M15) 60_000L else 0L
+                    val preSignalStartMs = if (timeframe == TradingTimeframe.M15) 5 * 60_000L else 40_000L
+                    val preSignalEndMs = if (timeframe == TradingTimeframe.M15) 60_000L else 20_000L
                     val inPreSignalWindow = currentBucket != null &&
                         millisToClose <= preSignalStartMs && millisToClose > preSignalEndMs
                     val changedPairs = synchronized(dirtyPairs) {
@@ -260,6 +265,7 @@ class TradingRepository @Inject constructor(
                     if (currentBucket != null && currentBucket != activeBucket) {
                         backtestJob?.cancel()
                         activeBucket = currentBucket
+                        _completedBacktests.value = 0
                         backtestBucket = null
                         signalSentBucket = null
                         cacheFlushBucket = null
@@ -342,6 +348,9 @@ class TradingRepository @Inject constructor(
                                     null
                                 }
 
+                                if (result != null && currentBucket + intervalMs - System.currentTimeMillis() > backtestCutoffMs) {
+                                    _completedBacktests.value = _completedBacktests.value + 1
+                                }
                                 if (result != null && result.trades > 0) {
                                     backtestMemory.put(
                                         BacktestMemoryStore.Entry(
@@ -388,7 +397,9 @@ class TradingRepository @Inject constructor(
                     val deliveryWindow = if (timeframe == TradingTimeframe.M15) {
                         millisToClose in 1L..60_000L
                     } else {
-                        millisToClose in 18_000L..20_000L
+                        // Tolerant delivery window centered on 20 seconds; avoids
+                        // missing the signal because one scan took slightly longer.
+                        millisToClose in 15_000L..25_000L
                     }
                     if (currentBucket != null && deliveryWindow && signalSentBucket != currentBucket) {
                         val best = candidates.entries.mapNotNull { (pair, decision) ->
