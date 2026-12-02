@@ -217,8 +217,8 @@ class TradingRepository @Inject constructor(
 
     /**
      * Timeframe-specific cycle:
-     * - M5: first 4 minutes backtest; pre-signal scan from 40 to 20 seconds; emit best at ~20 seconds.
-     * - M15: first 10 minutes backtest; next 4 minutes pre-signal; final 60 seconds deliver best signal.
+     * - M5: first 4 minutes backtest; pre-signal scan starts with 60 seconds remaining; emit the highest-ranked valid pre-signal at ~20 seconds.
+     * - M15: first 10 minutes backtest; pre-signal scan from 5 minutes to 20 seconds remaining; emit at ~20 seconds.
      * - persist each completed result in the app-private JSON cache and keep the in-memory copy warm.
      */
     @RequiresApi(Build.VERSION_CODES.O)
@@ -250,8 +250,8 @@ class TradingRepository @Inject constructor(
                     val currentBucket = latestMarketCandleTime?.let { (it / intervalMs) * intervalMs }
                     val millisToClose = currentBucket?.let { it + intervalMs - now } ?: -1L
                     val backtestCutoffMs = if (timeframe == TradingTimeframe.M15) 5 * 60_000L else 60_000L
-                    val preSignalStartMs = if (timeframe == TradingTimeframe.M15) 5 * 60_000L else 40_000L
-                    val preSignalEndMs = if (timeframe == TradingTimeframe.M15) 60_000L else 20_000L
+                    val preSignalStartMs = if (timeframe == TradingTimeframe.M15) 5 * 60_000L else 60_000L
+                    val preSignalEndMs = 20_000L
                     val inPreSignalWindow = currentBucket != null &&
                         millisToClose <= preSignalStartMs && millisToClose > preSignalEndMs
                     val changedPairs = synchronized(dirtyPairs) {
@@ -391,30 +391,28 @@ class TradingRepository @Inject constructor(
                         }
                     }
 
-                    // At approximately 20 seconds remaining, choose exactly one:
+                    // At approximately 20 seconds remaining on BOTH timeframes, choose exactly one:
                     // highest accuracy among still-valid Lua pre-signals with a
                     // completed backtest in the same direction and strategy version.
-                    val deliveryWindow = if (timeframe == TradingTimeframe.M15) {
-                        millisToClose in 1L..60_000L
-                    } else {
-                        // Tolerant delivery window centered on 20 seconds; avoids
-                        // missing the signal because one scan took slightly longer.
-                        millisToClose in 15_000L..25_000L
-                    }
+                    // Both M5 and M15 deliver near 20 seconds to candle close.
+                    // A 10-second tolerance prevents a slow scan from skipping delivery.
+                    val deliveryWindow = millisToClose in 15_000L..25_000L
                     if (currentBucket != null && deliveryWindow && signalSentBucket != currentBucket) {
-                        val best = candidates.entries.mapNotNull { (pair, decision) ->
+                        // Rank the already-backtested assets from highest accuracy to lowest.
+                        // The first asset in this order with a live Lua pre-signal is selected.
+                        val rankedCandidates = candidates.entries.mapNotNull { (pair, decision) ->
                             if (pair !in availablePairs) return@mapNotNull null
                             val candle = getCandles(pair).lastOrNull() ?: return@mapNotNull null
                             if ((candle.timestamp / intervalMs) * intervalMs != currentBucket) return@mapNotNull null
                             val cached = backtestMemory.get(pair.name, decision.type.name, timeframe.label, strategyKey)
                                 ?: return@mapNotNull null
-                            // Do not rank a very old cached result as if it were current.
                             if (System.currentTimeMillis() - cached.updatedAt > intervalMs * 3L) return@mapNotNull null
                             Triple(pair, decision, cached)
-                        }.maxWithOrNull(
-                            compareBy<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, BacktestMemoryStore.Entry>> { it.third.accuracy }
-                                .thenBy { it.third.trades }
+                        }.sortedWith(
+                            compareByDescending<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, BacktestMemoryStore.Entry>> { it.third.accuracy }
+                                .thenByDescending { it.third.trades }
                         )
+                        val best = rankedCandidates.firstOrNull()
 
                         if (best != null) {
                             signalSentBucket = currentBucket
