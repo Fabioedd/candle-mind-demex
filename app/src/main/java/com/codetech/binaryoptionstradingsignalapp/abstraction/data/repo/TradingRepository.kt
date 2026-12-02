@@ -10,6 +10,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.MarketCondit
 import java.time.LocalDateTime
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
+import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimeframe
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AlphaVantageService
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxReadOnlyClient
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
@@ -66,14 +67,18 @@ class TradingRepository @Inject constructor(
         val key = "${signal.pair.name}|${signal.type}|${signal.entryTime}"
         synchronized(pendingSignalExpiries) { pendingSignalExpiries.remove(key) }
     }
-    private val maxHistorySize = 250
+    @Volatile private var timeframe: TradingTimeframe = TradingTimeframe.M5
+    private val maxHistorySize = 420
     @Volatile private var bullxClient: BullxReadOnlyClient? = null
     @Volatile private var bullxConnected = false
     @Volatile private var bullxStatus: BullxReadOnlyClient.Status = BullxReadOnlyClient.Status.DISCONNECTED
 
     fun getBullxStatus(): BullxReadOnlyClient.Status = bullxStatus
 
-    suspend fun connectBullx(email: String, password: String) {
+    fun configureTimeframe(value: TradingTimeframe) { timeframe = value }
+
+    suspend fun connectBullx(email: String, password: String, selectedTimeframe: TradingTimeframe = timeframe) {
+        timeframe = selectedTimeframe
         BullxDiagnostics.log("Repositório: iniciando conexão e descoberta automática dos ativos disponíveis.")
         // Replace only the transport connection. Preserve candle history and pending
         // signal expiries so an automatic reconnect can resume the same session.
@@ -83,6 +88,7 @@ class TradingRepository @Inject constructor(
         val firstMarketData = CompletableDeferred<Unit>()
         val assetsDiscovered = CompletableDeferred<Unit>()
         val client = BullxReadOnlyClient(
+            timeframe = timeframe,
             onStatus = { status ->
                 BullxDiagnostics.log("Estado do cliente: $status.")
                 bullxStatus = status
@@ -149,7 +155,7 @@ class TradingRepository @Inject constructor(
             withTimeout(25_000L) { firstMarketData.await() }
             bullxConnected = true
             bullxStatus = BullxReadOnlyClient.Status.CONNECTED
-            BullxDiagnostics.log("SUCESSO: feed de candles confirmado. Bullx habilitada para análise M5.")
+            BullxDiagnostics.log("SUCESSO: feed de candles confirmado. Bullx habilitada para análise ${timeframe.label}.")
         } catch (e: Exception) {
             BullxDiagnostics.log("FALHA no repositório: ${e.javaClass.simpleName}: ${e.message ?: "sem detalhes"}.")
             bullxStatus = BullxReadOnlyClient.Status.ERROR
@@ -206,145 +212,98 @@ class TradingRepository @Inject constructor(
      */
     @RequiresApi(Build.VERSION_CODES.O)
     fun monitorOpenPairs(): Flow<TradingSignal> = flow {
-        // Prime the event queue once; afterwards analysis runs only for assets whose candles changed.
         synchronized(dirtyPairs) { dirtyPairs.addAll(openPairs) }
-        var lastDigitalCatalogRefresh = 0L
+        var lastCatalogRefresh = 0L
         var activeBucket: Long? = null
         var backtestBucket: Long? = null
-        val preAnalysisFingerprints = mutableMapOf<CurrencyPair, String>()
-        val preAnalysisDirections = mutableMapOf<CurrencyPair, SignalType>()
         val candidateFingerprints = mutableMapOf<CurrencyPair, String>()
-        val candidateDecisions = linkedMapOf<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision>()
+        val candidates = linkedMapOf<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision>()
 
         while (true) {
             try {
-                if (!bullxConnected) throw IllegalStateException("Conexão Bullx perdida.")
+                if (!bullxConnected) throw IllegalStateException("Conexão BullX perdida.")
                 val now = System.currentTimeMillis()
-                if (now - lastDigitalCatalogRefresh >= digitalCatalogRefreshIntervalMs) {
+                if (now - lastCatalogRefresh >= digitalCatalogRefreshIntervalMs) {
                     refreshDigitalCatalog()
-                    lastDigitalCatalogRefresh = now
+                    lastCatalogRefresh = now
                 }
 
-                val availablePairs = openPairs.filter { pair -> hasFreshLiveFeed(pair, now) }
-                val latestMarketCandleTime = availablePairs.mapNotNull { pair ->
-                    latestCandleTimestampByPair[pair]
-                }.maxOrNull()
+                val intervalMs = timeframe.intervalMillis
+                val availablePairs = openPairs.filter { hasFreshLiveFeed(it, now) }
+                val latestMarketCandleTime = availablePairs.mapNotNull { latestCandleTimestampByPair[it] }.maxOrNull()
+                val currentBucket = latestMarketCandleTime?.let { (it / intervalMs) * intervalMs }
+                val millisToClose = currentBucket?.let { it + intervalMs - now } ?: -1L
                 val changedPairs = synchronized(dirtyPairs) {
                     dirtyPairs.toList().also { dirtyPairs.removeAll(it.toSet()) }
                 }
-                val currentBucket = latestMarketCandleTime?.let { (it / 300_000L) * 300_000L }
-                val millisToClose = latestMarketCandleTime?.let { it + 300_000L - now } ?: -1L
 
                 if (currentBucket != null && currentBucket != activeBucket) {
                     activeBucket = currentBucket
                     backtestBucket = null
-                    preAnalysisFingerprints.clear()
-                    preAnalysisDirections.clear()
                     candidateFingerprints.clear()
-                    candidateDecisions.clear()
-                    BullxDiagnostics.log("NOVO CICLO M5: pré-análise contínua iniciada para ${availablePairs.size} ativo(s) com feed recente.")
+                    candidates.clear()
+                    BullxDiagnostics.log("NOVO CICLO ${timeframe.label}: pré-análise iniciada para ${availablePairs.size} ativo(s) com feed recente.")
                 }
 
-                fun fingerprint(pair: CurrencyPair): String? {
-                    val candle = getCandles(pair).lastOrNull() ?: return null
-                    return "${candle.timestamp}:${candle.open}:${candle.high}:${candle.low}:${candle.close}"
-                }
-
-                // Pré-análise durante a vela inteira: acompanha quais ativos estão
-                // se aproximando de um sinal. Isso nunca envia uma entrada antecipada.
-                if (currentBucket != null && millisToClose > 60_000L) {
-                    val pairsToAnalyze = changedPairs.filter { pair ->
-                        if (pair !in availablePairs) return@filter false
-                        val key = fingerprint(pair) ?: return@filter false
-                        if (preAnalysisFingerprints[pair] == key) false
-                        else {
-                            preAnalysisFingerprints[pair] = key
-                            true
-                        }
-                    }
-                    for (pair in pairsToAnalyze) {
-                        val history = getCandles(pair)
-                        if (history.isEmpty()) continue
-                        val decision = withContext(Dispatchers.Default) {
-                            runCatching {
-                                luaStrategyEngine.combine(
-                                    history, primaryScript, primaryScriptEnabled,
-                                    secondaryScript, secondaryScriptEnabled
-                                )
-                            }.getOrNull()
-                        }
-                        if (decision == null) preAnalysisDirections.remove(pair)
-                        else {
-                            preAnalysisDirections[pair] = decision.type
-                            BullxDiagnostics.log("PRÉ-ANÁLISE M5: ${pair.displayName} aproximando-se de ${decision.type}; aguardando janela final para confirmação.")
-                        }
-                    }
-                }
-
-                // Janela final completa: assim que faltarem até 30 segundos,
-                // reavalia os ativos e guarda apenas decisões Lua atuais.
-                if (currentBucket != null && millisToClose in 30_001L..60_000L) {
-                    val orderedPairs = changedPairs.filter { it in availablePairs }.sortedByDescending { it in preAnalysisDirections }
-                    for (pair in orderedPairs) {
+                // Atualiza a lista de candidatos sempre que um candle muda. Um NONE
+                // remove o candidato; assim não enviamos um gatilho que já foi invalidado.
+                if (currentBucket != null) {
+                    for (pair in changedPairs) {
+                        if (pair !in availablePairs) continue
                         val history = getCandles(pair)
                         val activeCandle = history.lastOrNull() ?: continue
-                        val pairMillisToClose = activeCandle.timestamp + 300_000L - now
-                        if (pairMillisToClose !in 30_001L..60_000L) continue
-                        val key = fingerprint(pair) ?: continue
-                        if (candidateFingerprints[pair] == key) continue
-                        candidateFingerprints[pair] = key
+                        val pairBucket = (activeCandle.timestamp / intervalMs) * intervalMs
+                        if (pairBucket != currentBucket) continue
+                        val fingerprint = "${activeCandle.timestamp}:${activeCandle.open}:${activeCandle.high}:${activeCandle.low}:${activeCandle.close}"
+                        if (candidateFingerprints[pair] == fingerprint) continue
+                        candidateFingerprints[pair] = fingerprint
 
                         val decision = withContext(Dispatchers.Default) {
                             runCatching {
-                                luaStrategyEngine.combine(
-                                    history, primaryScript, primaryScriptEnabled,
-                                    secondaryScript, secondaryScriptEnabled
-                                )
+                                luaStrategyEngine.analyze(primaryScript, history)
                             }.getOrNull()
                         }
-                        if (decision == null) candidateDecisions.remove(pair)
-                        else {
-                            candidateDecisions[pair] = decision
-                            BullxDiagnostics.log("CANDIDATO M5: ${pair.displayName} ${decision.type}; pontuação técnica=${decision.confidence}/100.")
+                        if (decision == null) {
+                            candidates.remove(pair)
+                        } else {
+                            candidates[pair] = decision
+                            BullxDiagnostics.log("CANDIDATO ${timeframe.label}: ${pair.displayName} ${decision.type}; confiança técnica usada apenas para pré-seleção.")
                         }
                     }
                 }
 
-                // Assim que a janela dos últimos 60 segundos abrir, congela os
-                // candidatos atuais e inicia o backtest sem esperar os últimos 30s.
+                // A seleção e o backtest começam quando faltam no máximo 30 segundos.
+                // Somente os três candidatos mais fortes seguem para o backtest.
                 if (currentBucket != null && millisToClose in 1L..30_000L && backtestBucket != currentBucket) {
                     backtestBucket = currentBucket
-                    val candidates = candidateDecisions
+                    val shortlist = candidates.entries
                         .filter { (pair, _) ->
                             pair in availablePairs && getCandles(pair).lastOrNull()?.let { candle ->
-                                candle.timestamp + 300_000L - now in 30_001L..60_000L
+                                (candle.timestamp / intervalMs) * intervalMs == currentBucket
                             } == true
                         }
-                        .entries
                         .sortedByDescending { it.value.confidence }
-                        .take(8)
-                        .associate { it.key to it.value }
-                    BullxDiagnostics.log("BACKTEST M5 iniciado imediatamente na janela final de 30s: ${candidates.size} candidato(s) priorizados por confiança técnica; histórico fechado, mínimo=20 operações por ativo.")
+                        .take(3)
 
+                    BullxDiagnostics.log("BACKTEST ${timeframe.label}: ${shortlist.size} candidato(s); limite=3; janela histórica=210 sinais; confirmação em até 30 segundos.")
                     val scored = withContext(Dispatchers.Default) {
-                        candidates.mapNotNull { (pair, decision) ->
-                            // O último candle ainda está em formação; nunca entra no backtest.
+                        shortlist.mapNotNull { (pair, decision) ->
                             val closedHistory = getCandles(pair).dropLast(1)
                             val result = luaStrategyEngine.backtest(
                                 closedCandles = closedHistory,
                                 targetType = decision.type,
                                 primaryScript = primaryScript,
                                 primaryEnabled = primaryScriptEnabled,
-                                secondaryScript = secondaryScript,
-                                secondaryEnabled = secondaryScriptEnabled,
-                                minimumTrades = 20,
-                                maximumSamples = 120
+                                secondaryScript = "",
+                                secondaryEnabled = false,
+                                minimumTrades = 1,
+                                maximumSamples = 210
                             )
                             if (result == null) {
-                                BullxDiagnostics.log("BACKTEST INSUFICIENTE: ${pair.displayName} ${decision.type}; necessário mínimo de 20 sinais históricos válidos na mesma direção.")
+                                BullxDiagnostics.log("BACKTEST SEM AMOSTRA: ${pair.displayName} ${decision.type}; nenhum sinal histórico correspondente nos 210 casos.")
                                 null
                             } else {
-                                BullxDiagnostics.log("BACKTEST: ${pair.displayName} ${decision.type}; WIN=${result.wins}; LOSS=${result.losses}; assertividade=${"%.1f".format(java.util.Locale.US, result.accuracy)}%.")
+                                BullxDiagnostics.log("BACKTEST ${timeframe.label}: ${pair.displayName}; WIN=${result.wins}; LOSS=${result.losses}; assertividade=${"%.1f".format(java.util.Locale.US, result.accuracy)}%; amostra=${result.trades}.")
                                 Triple(pair, decision, result)
                             }
                         }
@@ -357,13 +316,16 @@ class TradingRepository @Inject constructor(
                     )
 
                     if (best == null) {
-                        BullxDiagnostics.log("CICLO M5 SEM SINAL: nenhum candidato atingiu o mínimo de 20 operações no backtest.")
+                        BullxDiagnostics.log("CICLO ${timeframe.label} SEM SINAL: nenhum dos três candidatos apresentou amostra válida no backtest de 210 sinais.")
                     } else {
                         val (pair, decision, result) = best
                         val candle = getCandles(pair).lastOrNull()
-                        val nowLocal = LocalDateTime.now()
-                        val nextMinute = ((nowLocal.minute / 5) + 1) * 5
-                        val entry = nowLocal.withSecond(0).withNano(0).withMinute(0).plusMinutes(nextMinute.toLong())
+                        val signalTime = LocalDateTime.now()
+                        val entryEpochMillis = currentBucket + intervalMs
+                        val entry = LocalDateTime.ofInstant(
+                            java.time.Instant.ofEpochMilli(entryEpochMillis),
+                            java.time.ZoneId.systemDefault()
+                        )
                         val recent = getCandles(pair).takeLast(10)
                         val avgBody = recent.map { it.body }.average()
                         val avgRange = recent.map { it.totalRange }.average()
@@ -371,38 +333,37 @@ class TradingRepository @Inject constructor(
                         val signal = TradingSignal(
                             pair = pair,
                             type = decision.type,
-                            confidence = decision.confidence,
+                            confidence = result.accuracy.toInt().coerceIn(0, 100),
                             price = candle?.close ?: 0.0,
-                            timestamp = nowLocal,
+                            timestamp = signalTime,
                             strategyPanel = decision.panel,
                             marketCondition = condition,
-                            reason = decision.reason + " | Backtest histórico: ${"%.1f".format(java.util.Locale.US, result.accuracy)}% (${result.trades} operações; WIN ${result.wins}/LOSS ${result.losses}).",
-                            expiryMinutes = 5,
+                            reason = decision.reason + " | Assertividade do backtest: ${"%.1f".format(java.util.Locale.US, result.accuracy)}% (${result.trades} operações; WIN ${result.wins}/LOSS ${result.losses}).",
+                            timeframe = timeframe,
+                            expiryMinutes = timeframe.minutes,
                             entryTime = entry,
                             backtestAccuracy = result.accuracy,
                             backtestTrades = result.trades
                         )
                         val signalKey = "${signal.pair.name}|${signal.type}|${signal.entryTime}"
-                        val expiryMillis = signal.entryTime.atZone(java.time.ZoneId.systemDefault())
-                            .toInstant().toEpochMilli() + signal.expiryMinutes * 60_000L
+                        val expiryMillis = entryEpochMillis + timeframe.minutes * 60_000L
                         synchronized(pendingSignalExpiries) { pendingSignalExpiries[signalKey] = expiryMillis }
                         lastGlobalSignalBucket = currentBucket
-                        Log.i(tag, "MELHOR SINAL DO BACKTEST: ${pair.name} ${signal.type}; assertividade=${"%.1f".format(java.util.Locale.US, result.accuracy)}%; amostra=${result.trades}.")
-                        BullxDiagnostics.log("SINAL ESCOLHIDO E ENVIADO: ${pair.displayName} ${signal.type}; backtest=${"%.1f".format(java.util.Locale.US, result.accuracy)}%; operações=${result.trades}.")
+                        BullxDiagnostics.log("MELHOR SINAL ${timeframe.label}: ${pair.displayName} ${decision.type}; assertividade do backtest=${"%.1f".format(java.util.Locale.US, result.accuracy)}%; amostra=${result.trades}; expiração=${timeframe.minutes} min.")
                         emit(signal)
                     }
                 }
-            } catch (e: Exception) {
-                Log.e(tag, "Global market scan error", e)
-                BullxDiagnostics.log("ERRO NA VARREDURA M5: ${e.javaClass.simpleName}: ${e.message ?: "sem detalhes"}.")
-                if (!bullxConnected) throw e
+            } catch (error: Exception) {
+                Log.e(tag, "Global market scan error", error)
+                BullxDiagnostics.log("ERRO NA VARREDURA ${timeframe.label}: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}.")
+                if (!bullxConnected) throw error
             }
             delay(updateIntervalMs)
         }
     }
 
     fun getLatestStrategyPanel(pair: CurrencyPair) = luaStrategyEngine.inspectConfigured(
-        getCandles(pair), primaryScript, primaryScriptEnabled, secondaryScript, secondaryScriptEnabled
+        getCandles(pair), primaryScript, primaryScriptEnabled, "", false
     )
 
     /** Reset anti-repeat/pending signal state for a fresh analysis, keeping live candle history. */
