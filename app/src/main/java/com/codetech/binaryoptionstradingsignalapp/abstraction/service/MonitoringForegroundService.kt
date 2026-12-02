@@ -69,7 +69,7 @@ class MonitoringForegroundService : Service() {
                 "Monitoramento DEMEX",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Notificação contínua enquanto a análise M5 estiver ligada."
+                description = "Notificação contínua enquanto o monitoramento estiver ligado."
                 setShowBadge(false)
             }
             manager.createNotificationChannel(channel)
