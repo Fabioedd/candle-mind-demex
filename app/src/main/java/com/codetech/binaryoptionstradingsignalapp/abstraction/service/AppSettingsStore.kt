@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
+import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimeframe
 
 class AppSettingsStore(context: Context) {
     private val app = context.applicationContext
@@ -34,6 +35,12 @@ class AppSettingsStore(context: Context) {
     fun saveScripts(primary: String, primaryEnabled: Boolean, secondary: String, secondaryEnabled: Boolean) {
         scripts.edit().putString("primary_script", primary).putBoolean("primary_enabled", primaryEnabled)
             .putString("secondary_script", secondary).putBoolean("secondary_enabled", secondaryEnabled).apply()
+    }
+    fun loadTimeframe(): TradingTimeframe = runCatching {
+        TradingTimeframe.valueOf(scripts.getString("timeframe", "M5") ?: "M5")
+    }.getOrDefault(TradingTimeframe.M5)
+    fun saveTimeframe(timeframe: TradingTimeframe) {
+        scripts.edit().putString("timeframe", timeframe.name).apply()
     }
     fun telegramToken(): String = secrets.getString("bot_token", "") ?: ""
     fun telegramChatId(): String = secrets.getString("chat_id", "") ?: ""
