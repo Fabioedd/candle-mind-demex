@@ -246,7 +246,7 @@ class TradingViewModel @Inject constructor(
                 val accuracy = if (settled > 0) currentWins * 100.0 / settled else 0.0
                 val resultText = if (isWin) "🟢 <b>VITÓRIA</b>" else "🔴 <b>DERROTA</b>"
                 val direction = if (signal.type == SignalType.BUY) "COMPRA" else "VENDA"
-                val resultMessage = "<b>📊 DEMEX • RESULTADO " + signal.timeframe.label + "</b>\n\n" + resultText +
+                val resultMessage = resultText + "\n\n<b>📊 DEMEX • RESULTADO " + signal.timeframe.label + "</b>" +
                     "\n<b>Ativo:</b> " + telegramHtml(signal.pair.displayName) +
                     "\n<b>Direção:</b> " + direction +
                     "\n<b>Expiração:</b> " + signal.expiryMinutes + " minutos" +
