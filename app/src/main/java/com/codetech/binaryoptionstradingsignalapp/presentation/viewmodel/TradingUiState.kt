@@ -247,13 +247,13 @@ class TradingViewModel @Inject constructor(
                 val accuracy = if (settled > 0) currentWins * 100.0 / settled else 0.0
                 val resultText = if (isWin) "🟢 <b>VITÓRIA</b>" else "🔴 <b>DERROTA</b>"
                 val direction = if (signal.type == SignalType.BUY) "COMPRA" else "VENDA"
-                val resultMessage = "<b>📊 DEMEX • RESULTADO " + signal.timeframe.label + "</b>\\n\\n" + resultText +
-                    "\\n<b>Ativo:</b> " + telegramHtml(signal.pair.displayName) +
-                    "\\n<b>Direção:</b> " + direction +
-                    "\\n<b>Expiração:</b> " + signal.expiryMinutes + " minutos" +
-                    "\\n<b>Preço de entrada:</b> " + entryPrice + "\\n<b>Preço final:</b> " + expiryPrice +
-                    "\\n\\n<b>PLACAR GERAL</b>\\nVitórias: " + currentWins + " | Derrotas: " + currentLosses +
-                    "\\n<b>Assertividade:</b> " + String.format(java.util.Locale.US, "%.1f", accuracy) + "%"
+                val resultMessage = "<b>📊 DEMEX • RESULTADO " + signal.timeframe.label + "</b>\n\n" + resultText +
+                    "\n<b>Ativo:</b> " + telegramHtml(signal.pair.displayName) +
+                    "\n<b>Direção:</b> " + direction +
+                    "\n<b>Expiração:</b> " + signal.expiryMinutes + " minutos" +
+                    "\n<b>Preço de entrada:</b> " + entryPrice + "\n<b>Preço final:</b> " + expiryPrice +
+                    "\n\n<b>PLACAR GERAL</b>\nVitórias: " + currentWins + " | Derrotas: " + currentLosses +
+                    "\n<b>Assertividade:</b> " + String.format(java.util.Locale.US, "%.1f", accuracy) + "%"
                 val telegram = _uiState.value
                 if (telegram.telegramToken.isNotBlank() && telegram.telegramChatId.isNotBlank()) {
                     telegramNotifier.send(telegram.telegramToken, telegram.telegramChatId, resultMessage)
