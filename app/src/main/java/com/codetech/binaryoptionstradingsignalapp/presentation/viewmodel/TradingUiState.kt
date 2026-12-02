@@ -45,6 +45,7 @@ data class TradingUiState(
     val losses: Int = 0,
     val pendingResults: Int = 0,
     val completedBacktests: Int = 0,
+    val startedBacktests: Int = 0,
     val preSignalAssetsAnalyzed: Int = 0,
     val preSignalsFound: Int = 0,
     val bullxStatus: String = "Desconectado",
@@ -93,6 +94,11 @@ class TradingViewModel @Inject constructor(
         viewModelScope.launch {
             repository.completedBacktests.collect { count ->
                 _uiState.update { it.copy(completedBacktests = count) }
+            }
+        }
+        viewModelScope.launch {
+            repository.startedBacktests.collect { count ->
+                _uiState.update { it.copy(startedBacktests = count) }
             }
         }
         viewModelScope.launch {
