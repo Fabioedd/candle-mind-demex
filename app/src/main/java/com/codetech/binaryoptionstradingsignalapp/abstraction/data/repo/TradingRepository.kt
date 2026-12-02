@@ -248,7 +248,10 @@ class TradingRepository @Inject constructor(
                     val changedPairs = synchronized(dirtyPairs) {
                         dirtyPairs.toList().also { dirtyPairs.removeAll(it.toSet()) }
                     }
-                    val strategyKey = "${primaryScript.hashCode()}_${primaryScriptEnabled}_${timeframe.label}"
+                    val scriptDigest = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(primaryScript.toByteArray(Charsets.UTF_8))
+                        .take(8).joinToString("") { "%02x".format(it) }
+                    val strategyKey = "${scriptDigest}_${primaryScriptEnabled}_${timeframe.label}"
 
                     if (currentBucket != null && currentBucket != activeBucket) {
                         backtestJob?.cancel()
@@ -304,7 +307,7 @@ class TradingRepository @Inject constructor(
                                 val remaining = currentBucket + intervalMs - System.currentTimeMillis()
                                 if (remaining <= 60_000L || !bullxConnected) break
                                 val closedHistory = getCandles(pair).dropLast(1)
-                                if (closedHistory.size < 322) continue
+                                if (closedHistory.size < 321) continue
 
                                 val result = runCatching {
                                     luaStrategyEngine.backtest(
