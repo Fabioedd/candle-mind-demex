@@ -278,7 +278,7 @@ class TradingRepository @Inject constructor(
                             candidateFingerprints[pair] = fingerprint
 
                             val decision = withContext(Dispatchers.Default) {
-                                runCatching { luaStrategyEngine.analyze(primaryScript, history) }.getOrNull()
+                                runCatching { luaStrategyEngine.preview(primaryScript, history) }.getOrNull()
                             }
                             if (decision == null) {
                                 candidates.remove(pair)
