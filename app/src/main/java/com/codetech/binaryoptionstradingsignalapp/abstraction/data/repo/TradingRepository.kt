@@ -38,7 +38,7 @@ class TradingRepository @Inject constructor(
     private val lastLiveUpdateByPair = mutableMapOf<CurrencyPair, Long>()
     private val latestCandleTimestampByPair = java.util.concurrent.ConcurrentHashMap<CurrencyPair, Long>()
     private val dirtyPairs = mutableSetOf<CurrencyPair>()
-    private val liveFeedMaxAgeMs: Long get() = maxOf(360_000L, timeframe.intervalMillis * 2)
+    private val liveFeedMaxAgeMs: Long get() = maxOf(360_000L, timeframe.intervalMillis + 60_000L)
 
     fun getOpenPairs(): List<CurrencyPair> = openPairs
     fun getClosedPairs(): List<CurrencyPair> = closedPairs
