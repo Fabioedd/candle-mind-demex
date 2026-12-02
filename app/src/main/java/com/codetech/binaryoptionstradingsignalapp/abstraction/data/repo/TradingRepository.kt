@@ -149,7 +149,7 @@ class TradingRepository @Inject constructor(
             // ao vivo forem confirmados. O handshake do WebSocket, sozinho, não basta.
             withTimeout(10_000L) { assetsDiscovered.await() }
             if (openPairs.isEmpty()) {
-                throw IllegalStateException("A Bullx respondeu, mas não há ativos abertos no catálogo Digital/Binary/Turbo.")
+                throw IllegalStateException("A Bullx respondeu, mas não há ativos abertos no catálogo Digital/Turbo.")
             }
             BullxDiagnostics.log("Catálogo confirmado; aguardando o primeiro candle real ao vivo (limite de 25 segundos).")
             withTimeout(25_000L) { firstMarketData.await() }
