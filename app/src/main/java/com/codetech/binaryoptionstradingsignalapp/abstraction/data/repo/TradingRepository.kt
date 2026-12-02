@@ -413,24 +413,25 @@ class TradingRepository @Inject constructor(
                     // Phase 3: rank by historical accuracy, then re-run Lua preview on current
                     // live candles immediately before delivery. A stale preview is never sent.
                     if (inDeliveryWindow && currentBucket != null && signalSentBucket != currentBucket) {
-                        val rankedCandidates = candidates.entries.mapNotNull { (pair, originalDecision) ->
-                            if (pair !in availablePairs) return@mapNotNull null
+                        val confirmedCandidates = mutableListOf<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, BacktestMemoryStore.Entry>>()
+                        for ((pair, originalDecision) in candidates) {
+                            if (pair !in availablePairs) continue
                             val history = getCandles(pair)
-                            val candle = history.lastOrNull() ?: return@mapNotNull null
-                            if ((candle.timestamp / intervalMs) * intervalMs != currentBucket) return@mapNotNull null
+                            val candle = history.lastOrNull() ?: continue
+                            if ((candle.timestamp / intervalMs) * intervalMs != currentBucket) continue
                             val key = backtestKey(pair, originalDecision.type)
-                            if (key !in completedBacktestKeys) return@mapNotNull null
-                            val cached = backtestMemory.get(pair.name, originalDecision.type.name, timeframe.label, strategyKey)
-                                ?: return@mapNotNull null
+                            if (key !in completedBacktestKeys) continue
+                            val cached = backtestMemory.get(pair.name, originalDecision.type.name, timeframe.label, strategyKey) ?: continue
                             val freshDecision = withContext(Dispatchers.Default) {
                                 runCatching { luaStrategyEngine.preview(primaryScript, history) }.getOrNull()
                             }
                             if (freshDecision == null || freshDecision.type != originalDecision.type) {
                                 BullxDiagnostics.log("PRÉ-SINAL DESCARTADO NA CONFIRMAÇÃO: ${pair.displayName}; condição não permanece válida.")
-                                return@mapNotNull null
+                                continue
                             }
-                            Triple(pair, freshDecision, cached)
-                        }.sortedWith(
+                            confirmedCandidates.add(Triple(pair, freshDecision, cached))
+                        }
+                        val rankedCandidates = confirmedCandidates.sortedWith(
                             compareByDescending<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, BacktestMemoryStore.Entry>> { it.third.accuracy }
                                 .thenByDescending { it.third.trades }
                         )
