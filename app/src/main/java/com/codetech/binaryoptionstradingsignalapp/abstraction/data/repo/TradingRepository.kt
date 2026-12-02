@@ -295,7 +295,7 @@ class TradingRepository @Inject constructor(
 
                     // Scan all currently available assets during the final 90-to-30 seconds.
                     // Each pre-signal starts its own backtest immediately; scanning continues.
-                    if (inScanWindow) {
+                    if (inScanWindow && currentBucket != null) {
                         val scanPairs = (changedPairs + availablePairs).distinct()
                         for (pair in scanPairs) {
                             currentCoroutineContext().ensureActive()
