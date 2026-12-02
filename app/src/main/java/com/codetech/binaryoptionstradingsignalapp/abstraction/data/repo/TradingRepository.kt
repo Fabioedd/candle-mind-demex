@@ -343,7 +343,6 @@ class TradingRepository @Inject constructor(
                             strategyPanel = decision.panel,
                             marketCondition = condition,
                             reason = decision.reason + " | Assertividade do backtest: ${"%.1f".format(java.util.Locale.US, result.accuracy)}% (${result.trades} operações; WIN ${result.wins}/LOSS ${result.losses}).",
-                            timeframe = timeframe,
                             expiryMinutes = timeframe.minutes,
                             entryTime = entry,
                             backtestAccuracy = result.accuracy,
