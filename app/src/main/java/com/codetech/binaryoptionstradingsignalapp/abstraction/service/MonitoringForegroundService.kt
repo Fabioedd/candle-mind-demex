@@ -12,6 +12,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.codetech.binaryoptionstradingsignalapp.presentation.MainActivity
+import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimeframe
 
 /**
  * Keeps the user-started market monitor process in foreground while the app
@@ -27,13 +28,16 @@ class MonitoringForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Must be called immediately after a foreground-service start request.
-        startForeground(NOTIFICATION_ID, buildNotification())
+        val timeframe = runCatching {
+            TradingTimeframe.valueOf(intent?.getStringExtra(EXTRA_TIMEFRAME) ?: TradingTimeframe.M5.name)
+        }.getOrDefault(TradingTimeframe.M5)
+        startForeground(NOTIFICATION_ID, buildNotification(timeframe))
         return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(timeframe: TradingTimeframe): Notification {
         val openApp = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -47,7 +51,7 @@ class MonitoringForegroundService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("DEMEX — monitoramento ativo")
-            .setContentText("Análise M5 em execução • sinais enviados ao Telegram")
+            .setContentText("Análise ${timeframe.label} em execução • sinais enviados ao Telegram")
             .setContentIntent(pendingIntent)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -75,8 +79,10 @@ class MonitoringForegroundService : Service() {
     companion object {
         private const val CHANNEL_ID = "demex_monitoring"
         private const val NOTIFICATION_ID = 2401
-        fun start(context: Context) {
+        private const val EXTRA_TIMEFRAME = "demex_timeframe"
+        fun start(context: Context, timeframe: TradingTimeframe) {
             val intent = Intent(context, MonitoringForegroundService::class.java)
+                .putExtra(EXTRA_TIMEFRAME, timeframe.name)
             ContextCompat.startForegroundService(context, intent)
         }
 
