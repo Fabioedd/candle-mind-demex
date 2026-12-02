@@ -155,7 +155,7 @@ class LuaStrategyEngine {
 
 
     /**
-     * Replays the exact configured Lua strategy on closed historical M5 candles.
+     * Replays the exact configured Lua strategy on closed historical candles for the selected timeframe.
      * A decision made at candle i is settled on candle i+1, matching one-candle
      * (five-minute) expiry. Only historical signals in the current candidate's
      * direction are counted. The forming candle must never be passed here.
@@ -170,9 +170,10 @@ class LuaStrategyEngine {
         minimumTrades: Int = 20,
         maximumSamples: Int = 120
     ): StrategyBacktest? {
-        if (targetType == SignalType.NONE || closedCandles.size < 202) return null
+        if (targetType == SignalType.NONE || closedCandles.size < 200 + maximumSamples + 1) return null
         val ordered = closedCandles.sortedBy { it.timestamp }
-        val firstIndex = maxOf(200, ordered.size - maximumSamples - 1)
+        // 200 candles warm up the strategy; the next 210 historical entries are replayed.
+        val firstIndex = ordered.size - maximumSamples - 1
         var wins = 0
         var losses = 0
 
