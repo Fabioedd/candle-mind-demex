@@ -360,7 +360,7 @@ fun MainScreen(
                             if (uiState.selectedTimeframe == TradingTimeframe.M5)
                                 "Contagem durante os primeiros 4 minutos"
                             else
-                                "Contagem durante os primeiros 10 minutos",
+                                "Contagem durante os primeiros 14 minutos",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
