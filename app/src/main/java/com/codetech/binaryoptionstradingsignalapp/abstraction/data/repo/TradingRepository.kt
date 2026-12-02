@@ -217,7 +217,7 @@ class TradingRepository @Inject constructor(
 
     /**
      * Timeframe-specific cycle:
-     * - M5: first 4 minutes backtest; pre-signal scan starts with 60 seconds remaining; emit the highest-ranked valid pre-signal at ~20 seconds.
+     * - M5: first 4 minutes backtest; during the final 60 seconds scan in descending backtest accuracy and emit immediately on the first valid pre-signal.
      * - M15: first 10 minutes backtest; pre-signal scan from 5 minutes to 20 seconds remaining; emit at ~20 seconds.
      * - persist each completed result in the app-private JSON cache and keep the in-memory copy warm.
      */
@@ -251,7 +251,7 @@ class TradingRepository @Inject constructor(
                     val millisToClose = currentBucket?.let { it + intervalMs - now } ?: -1L
                     val backtestCutoffMs = if (timeframe == TradingTimeframe.M15) 5 * 60_000L else 60_000L
                     val preSignalStartMs = if (timeframe == TradingTimeframe.M15) 5 * 60_000L else 60_000L
-                    val preSignalEndMs = 20_000L
+                    val preSignalEndMs = if (timeframe == TradingTimeframe.M15) 20_000L else 0L
                     val inPreSignalWindow = currentBucket != null &&
                         millisToClose <= preSignalStartMs && millisToClose > preSignalEndMs
                     val changedPairs = synchronized(dirtyPairs) {
@@ -391,12 +391,14 @@ class TradingRepository @Inject constructor(
                         }
                     }
 
-                    // At approximately 20 seconds remaining on BOTH timeframes, choose exactly one:
-                    // highest accuracy among still-valid Lua pre-signals with a
-                    // completed backtest in the same direction and strategy version.
-                    // Both M5 and M15 deliver near 20 seconds to candle close.
-                    // A 10-second tolerance prevents a slow scan from skipping delivery.
-                    val deliveryWindow = millisToClose in 15_000L..25_000L
+                    // M5: as soon as the first valid pre-signal is found during the
+                    // final 60 seconds, deliver it immediately after ranking by accuracy.
+                    // M15: keep delivery centered around 20 seconds before candle close.
+                    val deliveryWindow = if (timeframe == TradingTimeframe.M5) {
+                        millisToClose in 1L..60_000L
+                    } else {
+                        millisToClose in 15_000L..25_000L
+                    }
                     if (currentBucket != null && deliveryWindow && signalSentBucket != currentBucket) {
                         // Rank the already-backtested assets from highest accuracy to lowest.
                         // The first asset in this order with a live Lua pre-signal is selected.
@@ -416,6 +418,7 @@ class TradingRepository @Inject constructor(
 
                         if (best != null) {
                             signalSentBucket = currentBucket
+                            BullxDiagnostics.log("PRÉ-SINAL CONFIRMADO: primeiro ativo válido na ordem decrescente de assertividade; entrega imediata com ${if (timeframe == TradingTimeframe.M5) "M5" else "M15"}.")
                             val (pair, decision, cached) = best
                             val candle = getCandles(pair).lastOrNull()
                             val signalTime = LocalDateTime.now()
@@ -450,7 +453,7 @@ class TradingRepository @Inject constructor(
                             emit(signal)
                         } else if (millisToClose <= 2_000L) {
                             signalSentBucket = currentBucket
-                            BullxDiagnostics.log("SEM SINAL: terminou a janela de entrega sem ativo com pré-sinal Lua válido e backtest concluído para a mesma direção.")
+                            BullxDiagnostics.log("SEM SINAL: terminou a vela sem encontrar pré-sinal Lua válido entre os ativos com backtest concluído.")
                         }
                         // Persist the latest snapshot after the signal decision; all
                         // completed tests have already been committed incrementally.
