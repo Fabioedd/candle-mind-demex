@@ -512,7 +512,7 @@ class TradingViewModel @Inject constructor(
             pairStatuses = emptyMap(),
             error = null
         ) }
-        BullxDiagnostics.log("NOVA SESSÃO DE ANÁLISE: histórico de sinais e placar WIN/LOSS zerados; candles e scripts preservados.")
+        BullxDiagnostics.log("NOVA SESSÃO DE ANÁLISE: histórico de sinais reiniciado; placar acumulado preservado; candles e scripts preservados.")
     }
 
     // Stop monitoring all pairs
