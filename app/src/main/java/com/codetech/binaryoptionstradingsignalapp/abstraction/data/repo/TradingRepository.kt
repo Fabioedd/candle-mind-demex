@@ -315,8 +315,12 @@ class TradingRepository @Inject constructor(
                             .thenBy { it.second.confidence }
                     )
 
-                    if (best == null && shortlist.isNotEmpty()) {
-                        BullxDiagnostics.log("CICLO ${timeframe.label} SEM SINAL: nenhum dos três candidatos apresentou amostra válida no backtest de 210 sinais.")
+                    if (best == null) {
+                        if (shortlist.isNotEmpty()) {
+                            BullxDiagnostics.log("CICLO ${timeframe.label} SEM SINAL: nenhum dos três candidatos apresentou amostra válida no backtest de 210 sinais.")
+                        }
+                    } else if (System.currentTimeMillis() >= currentBucket + intervalMs) {
+                        BullxDiagnostics.log("SINAL CANCELADO: o backtest terminou depois do fechamento da vela; nenhum sinal atrasado será enviado.")
                     } else {
                         val (pair, decision, result) = best
                         val candle = getCandles(pair).lastOrNull()
