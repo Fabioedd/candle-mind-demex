@@ -126,8 +126,6 @@ class LuaStrategyEngine {
             )
         } else "Script Lua"
 
-        // Contrato do painel: module.panel(candles) ou module.getPanelData(candles).
-        // Também aceita result.panel quando o script prefere devolver tudo em analyze().
         val panelFunction = if (module.istable()) {
             val first = module.get("panel")
             if (first.isfunction()) first else module.get("getPanelData")
@@ -162,12 +160,10 @@ class LuaStrategyEngine {
         return execution.decision.takeIf { it.type != SignalType.NONE }
     }
 
-
     /**
      * Replays the exact configured Lua strategy on closed historical candles for the selected timeframe.
-     * A decision made at candle i is settled on candle i+1, matching one-candle
-     * (five-minute) expiry. Only historical signals in the current candidate's
-     * direction are counted. The forming candle must never be passed here.
+     * A decision made at candle i is settled on candle i+1, matching one-candle expiry.
+     * Only historical signals in the current candidate's direction are counted. The forming candle must never be passed here.
      */
     fun backtest(
         closedCandles: List<Candle>,
@@ -182,14 +178,11 @@ class LuaStrategyEngine {
     ): StrategyBacktest? {
         if (targetType == SignalType.NONE || closedCandles.size < 200 + maximumSamples + 1) return null
         val ordered = closedCandles.sortedBy { it.timestamp }
-        // 200 candles warm up the strategy; the next 210 historical entries are replayed.
         val firstIndex = ordered.size - maximumSamples - 1
         var wins = 0
         var losses = 0
 
         for (index in firstIndex until ordered.lastIndex) {
-            // Backtests are CPU-bound; this checkpoint lets the M5 scheduler
-            // stop cleanly at the final 60-second selection window.
             if (!shouldContinue()) return null
             val decision = runCatching {
                 combine(
@@ -217,7 +210,15 @@ class LuaStrategyEngine {
 
     fun inspect(script: String, candles: List<Candle>): StrategyPanelData? {
         if (script.isBlank()) return null
-        return runCatching { execute(script, candles, onRejected = {}).panel }.getOrNull()
+        // Name every argument explicitly: avoids Kotlin binding a trailing lambda to preferPreview.
+        return runCatching {
+            execute(
+                script = script,
+                candles = candles,
+                onRejected = { _ -> },
+                preferPreview = false
+            ).panel
+        }.getOrNull()
     }
 
     fun combine(
