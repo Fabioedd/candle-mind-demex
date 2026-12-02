@@ -230,7 +230,7 @@ class BullxReadOnlyClient(
                 .put("body", JSONObject()
                     .put("active_id", activeId)
                     .put("split_normalization", true)
-                    .put("size", 300)
+                    .put("size", timeframe.candleSeconds)
                     .put("to", System.currentTimeMillis() / 1000)
                     .put("count", HISTORY_CANDLES)))
             .put("request_id", "demex-history-$activeId")
@@ -338,10 +338,10 @@ class BullxReadOnlyClient(
         discoveredClosedAssets = closed.values.toList()
         BullxDiagnostics.log("Catálogo Bullx: ${discoveredOpenAssets.size} ativo(s) aberto(s), ${discoveredClosedAssets.size} fechado(s)/suspenso(s).")
         onAssets(discoveredOpenAssets, discoveredClosedAssets)
-        // Subscribe only to the capped list of open OTC assets. The ID guard
+        // Subscribe only to the capped list of open assets. The ID guard
         // prevents catalog refreshes from requesting the same history repeatedly.
         discoveredOpenAssets.forEach(::subscribeAsset)
-        BullxDiagnostics.log("Assinaturas de candles M5 enviadas somente para ${discoveredOpenAssets.size} ativos disponíveis; ${discoveredClosedAssets.size} indisponíveis; limite total=$MAX_ASSETS; timeframe=${timeframe.label}.")
+        BullxDiagnostics.log("Assinaturas de candles ${timeframe.label} enviadas somente para ${discoveredOpenAssets.size} ativos disponíveis; ${discoveredClosedAssets.size} indisponíveis; limite total=$MAX_ASSETS; timeframe=${timeframe.label}.")
         if (open.isEmpty()) BullxDiagnostics.log("Nenhum ativo Digital está aberto neste momento.")
     }
 
