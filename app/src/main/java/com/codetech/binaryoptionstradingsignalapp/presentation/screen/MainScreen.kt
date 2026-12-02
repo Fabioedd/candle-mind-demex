@@ -341,29 +341,64 @@ fun MainScreen(
                     }
                 }
 
-                Card(
+                Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
-                        Text(
-                            "${uiState.completedBacktests}",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text("BACKTESTS REALIZADOS NESTA VELA", fontWeight = FontWeight.Bold)
-                        Text(
-                            if (uiState.selectedTimeframe == TradingTimeframe.M5)
-                                "Contagem durante os primeiros 4 minutos"
-                            else
-                                "Contagem durante os primeiros 14 minutos",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                "${uiState.preSignalsFound}",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text("PRÉ-SINAIS", fontWeight = FontWeight.Bold)
+                            Text(
+                                "${uiState.preSignalAssetsAnalyzed}/${uiState.openPairs.size} ativos varridos",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                if (uiState.selectedTimeframe == TradingTimeframe.M5)
+                                    "Varredura: primeiros 3 minutos"
+                                else
+                                    "Varredura: primeiros 10 minutos",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.weight(1f),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                "${uiState.completedBacktests}",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text("BACKTESTS", fontWeight = FontWeight.Bold)
+                            Text(
+                                if (uiState.selectedTimeframe == TradingTimeframe.M5)
+                                    "Somente pré-sinais • 1 minuto"
+                                else
+                                    "Somente pré-sinais • 3 minutos",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
