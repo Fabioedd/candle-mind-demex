@@ -168,7 +168,8 @@ class LuaStrategyEngine {
         secondaryScript: String,
         secondaryEnabled: Boolean,
         minimumTrades: Int = 20,
-        maximumSamples: Int = 120
+        maximumSamples: Int = 120,
+        shouldContinue: () -> Boolean = { true }
     ): StrategyBacktest? {
         if (targetType == SignalType.NONE || closedCandles.size < 200 + maximumSamples + 1) return null
         val ordered = closedCandles.sortedBy { it.timestamp }
@@ -178,6 +179,9 @@ class LuaStrategyEngine {
         var losses = 0
 
         for (index in firstIndex until ordered.lastIndex) {
+            // Backtests are CPU-bound; this checkpoint lets the M5 scheduler
+            // stop cleanly at the final 60-second selection window.
+            if (!shouldContinue()) return null
             val decision = runCatching {
                 combine(
                     candles = ordered.subList(0, index + 1),
