@@ -204,6 +204,8 @@ class TradingRepository @Inject constructor(
     private val tag = "TradingRepo"
     private val _completedBacktests = MutableStateFlow(0)
     val completedBacktests: StateFlow<Int> = _completedBacktests.asStateFlow()
+    private val _startedBacktests = MutableStateFlow(0)
+    val startedBacktests: StateFlow<Int> = _startedBacktests.asStateFlow()
     private val _preSignalAssetsAnalyzed = MutableStateFlow(0)
     val preSignalAssetsAnalyzed: StateFlow<Int> = _preSignalAssetsAnalyzed.asStateFlow()
     private val _preSignalsFound = MutableStateFlow(0)
@@ -256,6 +258,9 @@ class TradingRepository @Inject constructor(
             ) {
                 val key = backtestKey(pair, decision.type)
                 if (!attemptedBacktestKeys.add(key)) return
+                synchronized(backtestCounterLock) {
+                    _startedBacktests.value = _startedBacktests.value + 1
+                }
                 BullxDiagnostics.log(
                     "BACKTEST ENFILEIRADO IMEDIATAMENTE: ${pair.displayName} ${decision.type}; pré-sinal detectado durante a varredura."
                 )
@@ -365,6 +370,7 @@ class TradingRepository @Inject constructor(
                         activeBucket = currentBucket
                         backtestsStartedBucket = null
                         _completedBacktests.value = 0
+                        _startedBacktests.value = 0
                         _preSignalAssetsAnalyzed.value = 0
                         _preSignalsFound.value = 0
                         signalSentBucket = null
