@@ -418,11 +418,11 @@ class TradingViewModel @Inject constructor(
                 }
 
                 // Keep the process in foreground while the user-requested monitor runs.
-                MonitoringForegroundService.start(appContext)
+                MonitoringForegroundService.start(appContext, _uiState.value.selectedTimeframe)
 
                 // Não bloquear a tela se o catálogo ainda não chegou ou se,
                 // neste instante, não houver ativos abertos. O repositório
-                // atualiza o conjunto dinamicamente e ignora ativos sem feed M5.
+                // atualiza o conjunto dinamicamente e ignora ativos sem feed ${_uiState.value.selectedTimeframe.label}.
                 val pairs = repository.getOpenPairs()
                 _uiState.update {
                     it.copy(
@@ -436,7 +436,7 @@ class TradingViewModel @Inject constructor(
                     repository.initializePair(pair)
                     updatePairStatus(pair, true)
                 }
-                BullxDiagnostics.log("Monitoramento M5 iniciado; ${pairs.size} ativo(s) Digital(is) aberto(s) no primeiro ciclo. A varredura do catálogo Digital continuará em segundo plano.")
+                BullxDiagnostics.log("Monitoramento ${_uiState.value.selectedTimeframe.label} iniciado; ${pairs.size} ativo(s) Digital(is) aberto(s) no primeiro ciclo. A varredura do catálogo Digital continuará em segundo plano.")
 
                 // Keep the screen's open/closed lists synchronized with each
                 // Digital catalog refresh, and initialize newly-opened assets.
