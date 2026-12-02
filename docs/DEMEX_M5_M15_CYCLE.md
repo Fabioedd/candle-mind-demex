@@ -2,25 +2,22 @@
 
 O monitoramento utiliza somente os ativos que a BullX informa como abertos e que possuem feed ao vivo recente.
 
-## M5 — ciclo de 5 minutos
+## Regra comum para M5 e M15
 
-1. **00:00–03:00:** varredura dos ativos disponíveis em busca de pré-sinais Lua.
-2. **03:00–04:00:** backtest somente dos ativos/direções que apresentaram pré-sinal.
-3. **04:00–05:00:** classificação por assertividade decrescente e confirmação do pré-sinal com candles atuais antes do envio.
-
-## M15 — ciclo de 15 minutos
-
-1. **00:00–10:00:** varredura dos ativos disponíveis em busca de pré-sinais Lua.
-2. **10:00–13:00:** backtest somente dos ativos/direções que apresentaram pré-sinal.
-3. **13:00–15:00:** classificação por assertividade decrescente e confirmação do pré-sinal com candles atuais antes do envio.
+1. **Faltando 1min30s para fechar a vela:** inicia a varredura dos ativos disponíveis em busca de pré-sinais Lua.
+2. **Durante a mesma janela:** cada pré-sinal encontrado já dispara seu próprio backtest direcional em paralelo. A varredura continua nos demais ativos sem esperar os backtests terminarem.
+3. **Faltando 30 segundos:** interrompe os backtests ainda em andamento e considera somente os resultados já concluídos.
+4. **Classificação:** ordena os candidatos por assertividade decrescente; em empate, prioriza maior amostra.
+5. **Confirmação e entrega:** verifica os candidatos nessa ordem. O preview Lua precisa continuar válido e manter a mesma direção. Se o primeiro falhar, verifica o próximo. Envia o primeiro candidato confirmado.
 
 ## Regras de seleção
 
+- A mesma janela relativa vale para M5 e M15: início da varredura/backtest com 90 segundos restantes e entrega com 30 segundos restantes.
 - Ativos indisponíveis ou sem feed recente são ignorados.
-- Um ativo sem pré-sinal não entra no backtest seletivo.
-- Os resultados CALL/BUY e PUT/SELL são mantidos separadamente.
-- A classificação usa assertividade decrescente; em empate, prioriza maior amostra.
-- Antes do envio, o preview Lua é executado novamente. Se o pré-sinal desapareceu ou mudou de direção, o candidato é descartado e o próximo da classificação é verificado.
-- Se nenhum candidato permanecer válido, nenhum sinal é enviado.
+- Um ativo sem pré-sinal não entra no backtest.
+- Os resultados CALL e PUT são mantidos separadamente.
+- Um backtest que não terminou até o momento da entrega não participa da classificação daquele ciclo.
+- Se nenhum backtest concluído tiver um pré-sinal ainda válido, nenhum sinal é enviado.
+- A assertividade histórica não substitui a confirmação do pré-sinal ao vivo.
 
-Os tempos são janelas operacionais planejadas; a conclusão real do processamento depende da quantidade de candidatos, do histórico recebido e do desempenho do aparelho/feed.
+O tempo real de conclusão de cada backtest depende da quantidade de pré-sinais, do histórico recebido e do desempenho do aparelho/feed.
