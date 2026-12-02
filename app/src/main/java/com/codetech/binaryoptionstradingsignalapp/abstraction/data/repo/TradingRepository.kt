@@ -294,7 +294,12 @@ class TradingRepository @Inject constructor(
                     // Each direction has its own result because CALL and PUT accuracy differ.
                     if (currentBucket != null && millisToClose > 60_000L && backtestBucket != currentBucket) {
                         backtestBucket = currentBucket
-                        val work = openPairs.flatMap { pair ->
+                        val testablePairs = availablePairs.filter { pair ->
+                            getCandles(pair).lastOrNull()?.let { candle ->
+                                (candle.timestamp / intervalMs) * intervalMs == currentBucket
+                            } == true
+                        }
+                        val work = testablePairs.flatMap { pair ->
                             listOf(SignalType.BUY, SignalType.SELL).map { direction ->
                                 Triple(pair, direction, backtestMemory.get(pair.name, direction.name, timeframe.label, strategyKey))
                             }
@@ -317,7 +322,7 @@ class TradingRepository @Inject constructor(
                                         primaryEnabled = primaryScriptEnabled,
                                         secondaryScript = "",
                                         secondaryEnabled = false,
-                                        minimumTrades = 1,
+                                        minimumTrades = 10,
                                         maximumSamples = 120
                                     )
                                 }.getOrElse { error ->
@@ -376,6 +381,8 @@ class TradingRepository @Inject constructor(
                             if ((candle.timestamp / intervalMs) * intervalMs != currentBucket) return@mapNotNull null
                             val cached = backtestMemory.get(pair.name, decision.type.name, timeframe.label, strategyKey)
                                 ?: return@mapNotNull null
+                            // Do not rank a very old cached result as if it were current.
+                            if (System.currentTimeMillis() - cached.updatedAt > intervalMs * 3L) return@mapNotNull null
                             Triple(pair, decision, cached)
                         }.maxWithOrNull(
                             compareBy<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, BacktestMemoryStore.Entry>> { it.third.accuracy }
