@@ -54,6 +54,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
+import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimeframe
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import com.codetech.binaryoptionstradingsignalapp.presentation.viewmodel.TradingViewModel
 import kotlinx.coroutines.delay
@@ -112,15 +113,11 @@ fun MainScreen(
             ScriptTelegramSettings(
                 primaryScript = uiState.primaryScript,
                 primaryEnabled = uiState.primaryScriptEnabled,
-                secondaryScript = uiState.secondaryScript,
-                secondaryEnabled = uiState.secondaryScriptEnabled,
                 telegramToken = uiState.telegramToken,
                 telegramChatId = uiState.telegramChatId,
                 telegramStatus = uiState.telegramStatus,
                 onPrimaryScriptChange = viewModel::updatePrimaryScript,
                 onPrimaryEnabledChange = viewModel::updatePrimaryEnabled,
-                onSecondaryScriptChange = viewModel::updateSecondaryScript,
-                onSecondaryEnabledChange = viewModel::updateSecondaryEnabled,
                 onTelegramTokenChange = viewModel::updateTelegramToken,
                 onTelegramChatIdChange = viewModel::updateTelegramChatId,
                 onSave = { viewModel.saveSettings() },
@@ -136,7 +133,28 @@ fun MainScreen(
                     Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
                         Text("CONEXÃO COM A BULLX", fontWeight = FontWeight.Bold)
                         Text(uiState.bullxStatus, style = MaterialTheme.typography.bodySmall)
-                        if (!uiState.isBullxConnected) {
+
+                        if (!uiState.isBullxConnected && !uiState.isConnecting) {
+                            Text("ESCOLHA O TIMEFRAME", modifier = Modifier.padding(top = 10.dp), fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                TradingTimeframe.values().forEach { timeframe ->
+                                    Button(
+                                        onClick = { viewModel.updateTimeframe(timeframe) },
+                                        modifier = Modifier.weight(1f),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (uiState.selectedTimeframe == timeframe)
+                                                MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                            contentColor = if (uiState.selectedTimeframe == timeframe)
+                                                MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    ) {
+                                        Text(if (timeframe == TradingTimeframe.M5) "M5 • 5 MIN" else "M15 • 15 MIN")
+                                    }
+                                }
+                            }
                             OutlinedTextField(
                                 value = bullxEmail,
                                 onValueChange = { bullxEmail = it },
@@ -165,16 +183,32 @@ fun MainScreen(
                                 )
                                 Text("Lembrar e-mail e senha neste aparelho")
                             }
-                            Button(
-                                onClick = { viewModel.connectBullx(bullxEmail, bullxPassword, rememberBullxLogin) },
-                                enabled = bullxEmail.isNotBlank() && bullxPassword.isNotBlank(),
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("CONECTAR E SEPARAR ATIVOS OTC") }
-                        } else {
-                            Text("A conexão está ativa para leitura de preços. Nenhuma operação será enviada.")
-                            Button(onClick = { viewModel.disconnectBullx() }, modifier = Modifier.fillMaxWidth()) {
-                                Text("DESCONECTAR")
-                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                if (uiState.isBullxConnected || uiState.isConnecting) {
+                                    viewModel.disconnectBullx()
+                                } else {
+                                    viewModel.connectBullx(
+                                        bullxEmail,
+                                        bullxPassword,
+                                        rememberBullxLogin,
+                                        uiState.selectedTimeframe
+                                    )
+                                }
+                            },
+                            enabled = uiState.isBullxConnected || uiState.isConnecting ||
+                                (bullxEmail.isNotBlank() && bullxPassword.isNotBlank()),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                when {
+                                    uiState.isBullxConnected -> "DESCONECTAR"
+                                    uiState.isConnecting -> "CANCELAR CONEXÃO"
+                                    else -> "CONECTAR E INICIAR ANÁLISE"
+                                }
+                            )
                         }
                     }
                 }
@@ -213,20 +247,26 @@ fun MainScreen(
                     }
                 }
 
-                Text(
-                    "${uiState.openPairs.size} ativos OTC separados • máximo 80",
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
+                if (uiState.isBullxConnected) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("${uiState.openPairs.size}", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                Text("DISPONÍVEIS", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("${uiState.closedPairs.size}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                                Text("INDISPONÍVEIS", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
 
-                ControlButtons(
-                    isMonitoring = false,
-                    onStartMonitoring = { viewModel.startMonitoring(resetSession = true) },
-                    onStopMonitoring = { viewModel.stopMonitoring() },
-                    selectedPairsCount = uiState.openPairs.size
-                )
             } else {
                 // Clean monitoring screen: scoreboard, one highlighted signal and compact history.
                 Row(
@@ -243,7 +283,7 @@ fun MainScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "${uiState.openPairs.size} ativos OTC separados • limite máximo 80 • M5",
+                            "${uiState.openPairs.size} disponíveis • ${uiState.closedPairs.size} indisponíveis • limite total 70 • ${uiState.selectedTimeframe.label}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -256,6 +296,24 @@ fun MainScreen(
                 }
 
 
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("${uiState.openPairs.size}", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            Text("DISPONÍVEIS", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("${uiState.closedPairs.size}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                            Text("INDISPONÍVEIS", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
 
                 // Dois sinais do mesmo tamanho: o anterior à esquerda e o mais novo à direita.
                 if (uiState.previousSignal != null || uiState.currentSignal != null) {
@@ -326,12 +384,13 @@ fun MainScreen(
                     )
                 }
 
-                ControlButtons(
-                    isMonitoring = true,
-                    onStartMonitoring = { viewModel.startMonitoring(resetSession = true) },
-                    onStopMonitoring = { viewModel.stopMonitoring() },
-                    selectedPairsCount = uiState.openPairs.size
-                )
+                Button(
+                    onClick = { viewModel.disconnectBullx() },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("DESCONECTAR")
+                }
             }
 
             if (!uiState.isMonitoring) {
