@@ -375,7 +375,7 @@ class TradingRepository @Inject constructor(
                         attemptedBacktestKeys.clear()
                         completedBacktests.clear()
                         BullxDiagnostics.log(
-                            "NOVO CICLO ${timeframe.label}: varredura inicia faltando 1min30s e congela faltando 1min; backtests de TODOS os pré-sinais congelados iniciam então e seguem até faltarem 30s para a entrega."
+                            "NOVO CICLO ${timeframe.label}: varredura inicia faltando 1min30s; cada pré-sinal inicia backtest imediatamente; lista congela faltando 1min e entrega ocorre faltando 30s."
                         )
                     }
 
@@ -417,9 +417,9 @@ class TradingRepository @Inject constructor(
                         }
                     }
 
-                    // Freeze the complete pre-signal list at 60 seconds remaining, then
-                    // start one directional backtest for EVERY frozen candidate in parallel.
-                    // This is the 4:00-4:30 elapsed window in M5 and 14:00-14:30 in M15.
+                    // Freeze the complete pre-signal list at 60 seconds remaining.
+                    // Every candidate has already entered the backtest queue when detected;
+                    // this freeze is a safety net to ensure no candidate was missed.
                     if (currentBucket != null &&
                         millisToClose in (deliveryWindowMs + 1)..60_000L &&
                         backtestsStartedBucket != currentBucket
@@ -436,7 +436,10 @@ class TradingRepository @Inject constructor(
                                 pair, decision, scriptSnapshot, scriptEnabledSnapshot,
                                 strategyKey, currentBucket, intervalMs
                             )
-                        }e, stop unfinished tests and deliver the
+                        }
+                    }
+
+                    // At 30 seconds to close, stop unfinished tests and deliver the
                     // best completed backtest whose live pre-signal still confirms.
                     if (inDeliveryWindow && currentBucket != null && signalSentBucket != currentBucket) {
                         signalSentBucket = currentBucket
