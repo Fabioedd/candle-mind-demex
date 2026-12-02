@@ -211,10 +211,9 @@ class TradingRepository @Inject constructor(
     fun getCandles(pair: CurrencyPair): List<Candle> = synchronized(candleHistory) { candleHistory[pair]?.toList() ?: emptyList() }
 
     /**
-     * M5/M15 continuous backtest cycle:
-     * - first 4 minutes: backtest every available asset in both directions, within the time budget;
-     * - at 60 seconds to close: stop starting backtests and inspect Lua pre-signals only for assets with completed cache;
-     * - at 20 seconds to close: emit only the best valid pre-signal ranked by the matching direction's historical accuracy;
+     * Timeframe-specific cycle:
+     * - M5: first 4 minutes backtest; final 60 seconds pre-signal; emit best at ~20 seconds.
+     * - M15: first 10 minutes backtest; next 4 minutes pre-signal; final 60 seconds deliver best signal.
      * - persist each completed result in the app-private JSON cache and keep the in-memory copy warm.
      */
     @RequiresApi(Build.VERSION_CODES.O)
@@ -245,6 +244,11 @@ class TradingRepository @Inject constructor(
                     val latestMarketCandleTime = availablePairs.mapNotNull { latestCandleTimestampByPair[it] }.maxOrNull()
                     val currentBucket = latestMarketCandleTime?.let { (it / intervalMs) * intervalMs }
                     val millisToClose = currentBucket?.let { it + intervalMs - now } ?: -1L
+                    val backtestCutoffMs = if (timeframe == TradingTimeframe.M15) 5 * 60_000L else 60_000L
+                    val preSignalStartMs = if (timeframe == TradingTimeframe.M15) 5 * 60_000L else 60_000L
+                    val preSignalEndMs = if (timeframe == TradingTimeframe.M15) 60_000L else 0L
+                    val inPreSignalWindow = currentBucket != null &&
+                        millisToClose <= preSignalStartMs && millisToClose > preSignalEndMs
                     val changedPairs = synchronized(dirtyPairs) {
                         dirtyPairs.toList().also { dirtyPairs.removeAll(it.toSet()) }
                     }
@@ -266,8 +270,11 @@ class TradingRepository @Inject constructor(
 
                     // Keep the Lua preview current as candles change. A NONE removes
                     // a previous pre-signal so a stale candidate cannot be sent.
-                    if (currentBucket != null) {
-                        for (pair in changedPairs) {
+                    if (currentBucket != null && inPreSignalWindow) {
+                        // Re-evaluate every live asset on entry and whenever its candle changes,
+                        // so the M15 four-minute preview window cannot miss an earlier update.
+                        val previewPairs = (changedPairs + availablePairs).distinct()
+                        for (pair in previewPairs) {
                             if (pair !in availablePairs) continue
                             val history = getCandles(pair)
                             val activeCandle = history.lastOrNull() ?: continue
@@ -292,7 +299,7 @@ class TradingRepository @Inject constructor(
                     // Run historical tests for all catalog assets, not just current
                     // pre-signals. Missing/old cache entries are prioritized first.
                     // Each direction has its own result because CALL and PUT accuracy differ.
-                    if (currentBucket != null && millisToClose > 60_000L && backtestBucket != currentBucket) {
+                    if (currentBucket != null && millisToClose > backtestCutoffMs && backtestBucket != currentBucket) {
                         backtestBucket = currentBucket
                         val testablePairs = availablePairs.filter { pair ->
                             getCandles(pair).lastOrNull()?.let { candle ->
@@ -306,11 +313,12 @@ class TradingRepository @Inject constructor(
                         }.sortedBy { (_, _, cached) -> cached?.updatedAt ?: 0L }
 
                         backtestJob = launch(Dispatchers.Default) {
-                            BullxDiagnostics.log("BACKTEST CICLO: ${openPairs.size} ativo(s) catalogados; até ${work.size} testes (CALL/PUT), limite de quatro minutos.")
+                            val backtestWindowMinutes = if (timeframe == TradingTimeframe.M15) 10 else 4
+                            BullxDiagnostics.log("BACKTEST CICLO: ${openPairs.size} ativo(s) catalogados; até ${work.size} testes (CALL/PUT), janela de ${backtestWindowMinutes} minutos.")
                             for ((pair, direction, _) in work) {
                                 currentCoroutineContext().ensureActive()
                                 val remaining = currentBucket + intervalMs - System.currentTimeMillis()
-                                if (remaining <= 60_000L || !bullxConnected) break
+                                if (remaining <= backtestCutoffMs || !bullxConnected) break
                                 val closedHistory = getCandles(pair).dropLast(1)
                                 if (closedHistory.size < 321) continue
 
@@ -326,7 +334,7 @@ class TradingRepository @Inject constructor(
                                         maximumSamples = 120,
                                         shouldContinue = {
                                             bullxConnected &&
-                                                currentBucket + intervalMs - System.currentTimeMillis() > 60_000L
+                                                currentBucket + intervalMs - System.currentTimeMillis() > backtestCutoffMs
                                         }
                                     )
                                 }.getOrElse { error ->
@@ -358,13 +366,13 @@ class TradingRepository @Inject constructor(
                     }
 
                     // Hard cutoff: at 60 seconds remaining no new backtest work may start.
-                    if (currentBucket != null && millisToClose in 1L..60_000L && backtestBucket == currentBucket) {
+                    if (currentBucket != null && millisToClose in 1L..backtestCutoffMs && backtestBucket == currentBucket) {
                         backtestJob?.cancel()
                     }
 
                     // At 60 seconds, inspect only completed backtests and current Lua
                     // pre-signals. There is deliberately no arbitrary 10-candidate cap.
-                    if (currentBucket != null && millisToClose in 40_000L..60_000L) {
+                    if (currentBucket != null && inPreSignalWindow) {
                         val eligibleCount = candidates.count { (pair, decision) ->
                             pair in availablePairs &&
                                 backtestMemory.get(pair.name, decision.type.name, timeframe.label, strategyKey) != null
@@ -377,8 +385,12 @@ class TradingRepository @Inject constructor(
                     // At approximately 20 seconds remaining, choose exactly one:
                     // highest accuracy among still-valid Lua pre-signals with a
                     // completed backtest in the same direction and strategy version.
-                    if (currentBucket != null && millisToClose in 18_000L..20_000L &&
-                        signalSentBucket != currentBucket) {
+                    val deliveryWindow = if (timeframe == TradingTimeframe.M15) {
+                        millisToClose in 1L..60_000L
+                    } else {
+                        millisToClose in 18_000L..20_000L
+                    }
+                    if (currentBucket != null && deliveryWindow && signalSentBucket != currentBucket) {
                         val best = candidates.entries.mapNotNull { (pair, decision) ->
                             if (pair !in availablePairs) return@mapNotNull null
                             val candle = getCandles(pair).lastOrNull() ?: return@mapNotNull null
