@@ -338,7 +338,7 @@ class TradingRepository @Inject constructor(
 
                 // Entre 30 e 20 segundos, envia o melhor backtest já concluído.
                 // Não espera a fila terminar; depois de 20 segundos, não envia atrasado.
-                if (currentBucket != null && millisToClose in 20_000L..30_000L &&
+                if (currentBucket != null && millisToClose in 20_000L..25_000L &&
                     signalSentBucket != currentBucket) {
                     val best = scoredByPair.values.maxWithOrNull(
                         compareBy<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.StrategyBacktest>> { it.third.accuracy }
@@ -346,9 +346,7 @@ class TradingRepository @Inject constructor(
                             .thenBy { it.second.confidence }
                     )
 
-                    if (best == null) {
-                        BullxDiagnostics.log("JANELA DE SINAL: ainda não há backtest válido concluído; aguardando até o limite de 20 segundos.")
-                    } else {
+                    if (best != null) {
                         val (pair, decision, result) = best
                         val candle = getCandles(pair).lastOrNull()
                         val signalTime = LocalDateTime.now()
