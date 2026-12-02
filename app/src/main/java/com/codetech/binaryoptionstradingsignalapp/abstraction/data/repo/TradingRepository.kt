@@ -207,8 +207,8 @@ class TradingRepository @Inject constructor(
      * Repeated selected-timeframe cycle:
      * - pre-analyse changing candles during the whole candle (no signal is sent);
      * - collect confirmed Lua candidates throughout the final 60 seconds;
-     * - start the candidate backtest immediately when that final-minute window opens;
-     * - emit the best validated signal as soon as the comparison finishes, before candle close when processing completes in time.
+     * - shortlist up to ten candidates and backtest when the 60-second window opens;
+     * - emit the best validated signal only if comparison finishes with more than 30 seconds remaining before candle close.
      */
     @RequiresApi(Build.VERSION_CODES.O)
     fun monitorOpenPairs(): Flow<TradingSignal> = flow {
@@ -319,8 +319,8 @@ class TradingRepository @Inject constructor(
                         if (shortlist.isNotEmpty()) {
                             BullxDiagnostics.log("CICLO ${timeframe.label} SEM SINAL: nenhum dos candidatos apresentou amostra válida no backtest de 210 sinais.")
                         }
-                    } else if (System.currentTimeMillis() >= currentBucket + intervalMs) {
-                        BullxDiagnostics.log("SINAL CANCELADO: o backtest terminou depois do fechamento da vela; nenhum sinal atrasado será enviado.")
+                    } else if (System.currentTimeMillis() >= currentBucket + intervalMs - 30_000L) {
+                        BullxDiagnostics.log("SINAL CANCELADO: o backtest não terminou com mais de 30 segundos de antecedência do fechamento; nenhum sinal tardio será enviado.")
                     } else {
                         val (pair, decision, result) = best
                         val candle = getCandles(pair).lastOrNull()
