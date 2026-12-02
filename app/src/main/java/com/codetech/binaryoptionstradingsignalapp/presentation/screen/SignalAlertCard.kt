@@ -238,7 +238,7 @@ fun SignalAlertCard(
                 
                 Spacer(modifier = Modifier.height(8.dp))
                 
-                // Scheduled M5 entry and live countdown
+                // Scheduled entry for the selected timeframe and live countdown
                 Text(
                     text = "ENTRADA PREVISTA ${signal.timeframe.label}: $entryTimeText",
                     style = MaterialTheme.typography.titleMedium,
