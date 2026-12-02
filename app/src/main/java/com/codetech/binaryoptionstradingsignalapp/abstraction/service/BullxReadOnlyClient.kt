@@ -242,11 +242,8 @@ class BullxReadOnlyClient(
         val open = linkedMapOf<Int, MarketAsset>()
         val closed = linkedMapOf<Int, MarketAsset>()
         // Bullx's initialization payload may expose its Digital instruments
-        // under "digital" or, in older protocol versions, under "turbo".
-        // Never read "binary" here: Binary assets must not enter this app's scan.
-        // Merge all catalog sections that Bullx actually returns. Some accounts
-        // expose Digital assets under turbo, while other protocol versions also
-        // include binary; reading only the first section silently drops assets.
+        // Digital options may appear under "digital" or the legacy "turbo" section.
+        // Binary instruments are intentionally excluded from this digital-options scanner.
         val sections = listOf("digital", "turbo").mapNotNull { key ->
             msg.optJSONObject(key)?.optJSONObject("actives")?.let { key to it }
         }
