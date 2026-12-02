@@ -217,7 +217,7 @@ class TradingRepository @Inject constructor(
 
     /**
      * Timeframe-specific cycle:
-     * - M5: first 4 minutes backtest; final 60 seconds pre-signal; emit best at ~20 seconds.
+     * - M5: first 4 minutes backtest; pre-signal scan from 40 to 20 seconds; emit best at ~20 seconds.
      * - M15: first 10 minutes backtest; next 4 minutes pre-signal; final 60 seconds deliver best signal.
      * - persist each completed result in the app-private JSON cache and keep the in-memory copy warm.
      */
@@ -379,7 +379,7 @@ class TradingRepository @Inject constructor(
                         backtestJob?.cancel()
                     }
 
-                    // At 60 seconds, inspect only completed backtests and current Lua
+                    // During the pre-signal window, inspect only completed backtests and current Lua
                     // pre-signals. There is deliberately no arbitrary 10-candidate cap.
                     if (currentBucket != null && inPreSignalWindow) {
                         val eligibleCount = candidates.count { (pair, decision) ->
@@ -387,7 +387,7 @@ class TradingRepository @Inject constructor(
                                 backtestMemory.get(pair.name, decision.type.name, timeframe.label, strategyKey) != null
                         }
                         if (eligibleCount > 0) {
-                            BullxDiagnostics.log("PRÉ-SELEÇÃO: ${eligibleCount} ativo(s) com pré-sinal e backtest concluído; sem limite fixo de candidatos.")
+                            BullxDiagnostics.log("PRÉ-SELEÇÃO: ${eligibleCount} ativo(s) com pré-sinal e backtest concluído; ordenação pela maior assertividade, sem limite fixo de candidatos.")
                         }
                     }
 
