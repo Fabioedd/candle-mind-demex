@@ -5,6 +5,7 @@ import androidx.annotation.RequiresApi
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.MarketCondition
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
+import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimeframe
 import java.time.LocalDateTime
 
 // Trading Signal
@@ -17,15 +18,16 @@ data class TradingSignal(
     val strategyPanel: StrategyPanelData?,
     val marketCondition: MarketCondition,
     val reason: String,
-    val expiryMinutes: Int = 5, // M5 expiry
+    val timeframe: TradingTimeframe = TradingTimeframe.M5,
+    val expiryMinutes: Int = timeframe.minutes,
     val entryTime: LocalDateTime = timestamp.withSecond(0).withNano(0)
-        .withMinute(0).plusMinutes(((timestamp.minute / 5) + 1) * 5L),
+        .withMinute(0).plusMinutes(((timestamp.minute / timeframe.minutes) + 1) * timeframe.minutes.toLong()),
     val backtestAccuracy: Double? = null,
     val backtestTrades: Int = 0
 ) {
     @RequiresApi(Build.VERSION_CODES.O)
     fun isValid(): Boolean {
         val now = LocalDateTime.now()
-        return timestamp.plusMinutes(5) > now && type != SignalType.NONE
+        return entryTime.plusMinutes(expiryMinutes.toLong()) > now && type != SignalType.NONE
     }
 }
