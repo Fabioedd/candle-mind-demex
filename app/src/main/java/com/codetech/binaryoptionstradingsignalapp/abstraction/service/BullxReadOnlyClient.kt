@@ -12,6 +12,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
+import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimeframe
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -28,6 +29,7 @@ import kotlin.coroutines.resumeWithException
  * for actual candle events before enabling signal generation.
  */
 class BullxReadOnlyClient(
+    private val timeframe: TradingTimeframe,
     private val onStatus: (Status) -> Unit,
     private val onCandles: (assetCode: String, candles: List<BrokerCandle>, isLiveUpdate: Boolean) -> Unit,
     private val onAssets: (open: List<MarketAsset>, closed: List<MarketAsset>) -> Unit
@@ -73,8 +75,15 @@ class BullxReadOnlyClient(
     private val subscribedAssetIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
     companion object {
-        private const val MAX_OTC_ASSETS = 60
-        private const val HISTORY_CANDLES = 250
+        private const val MAX_ASSETS = 70
+        private const val HISTORY_CANDLES = 412
+        private val ISO_CURRENCIES = setOf("USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "CNY", "HKD", "SGD", "SEK", "NOK", "DKK", "MXN", "ZAR", "TRY", "PLN", "CZK", "HUF", "ILS", "THB", "MYR", "IDR", "PHP")
+        private fun isCurrencyPair(code: String): Boolean {
+            val normalized = code.uppercase().filter { it.isLetter() }.removeSuffix("OTC")
+            if (normalized.length < 6) return false
+            val pair = normalized.take(6)
+            return ISO_CURRENCIES.contains(pair.substring(0, 3)) && ISO_CURRENCIES.contains(pair.substring(3, 6))
+        }
     }
 
     suspend fun connect(email: String, password: String) {
@@ -85,7 +94,7 @@ class BullxReadOnlyClient(
         discoveredOpenAssets = emptyList()
         discoveredClosedAssets = emptyList()
         subscribedAssetIds.clear()
-        BullxDiagnostics.log("Iniciando conexão automática com o catálogo de ativos Digital da Bullx; período: M5.")
+        BullxDiagnostics.log("Iniciando conexão automática com o catálogo de ativos Digital da Bullx; período: ${timeframe.label}.")
         close()
         onStatus(Status.AUTHENTICATING)
         BullxDiagnostics.log("Etapa 1/4: preparando autenticação HTTPS em auth.trade.bull-ex.com.")
@@ -204,13 +213,13 @@ class BullxReadOnlyClient(
         val ws = socket ?: return
         val activeId = asset.activeId
         if (!subscribedAssetIds.add(activeId)) return
-        BullxDiagnostics.log("Inscrevendo ativo aberto: ${asset.displayName} (ID $activeId), candles M5.")
+        BullxDiagnostics.log("Inscrevendo ativo aberto: ${asset.displayName} (ID $activeId), candles ${timeframe.label}.")
         ws.send(JSONObject()
             .put("name", "subscribeMessage")
             .put("msg", JSONObject()
                 .put("name", "candle-generated")
                 .put("params", JSONObject().put("routingFilters",
-                    JSONObject().put("active_id", activeId.toString()).put("size", 300))))
+                    JSONObject().put("active_id", activeId.toString()).put("size", timeframe.candleSeconds))))
             .put("request_id", "demex-sub-$activeId")
             .toString())
         ws.send(JSONObject()
@@ -275,9 +284,6 @@ class BullxReadOnlyClient(
                 val item = actives.optJSONObject(key) ?: continue
                 val rawName = item.optString("name").ifBlank { key }
                 val code = rawName.substringAfter('.', rawName)
-                // Keep the scan focused on OTC instruments only.
-                if (!rawName.contains("OTC", ignoreCase = true) &&
-                    !code.contains("OTC", ignoreCase = true)) continue
                 val enabled = item.optBoolean("enabled", false)
                 val suspended = item.optBoolean("is_suspended", false)
                 val schedule = item.optJSONArray("schedule")
@@ -305,23 +311,37 @@ class BullxReadOnlyClient(
                 }
                 val isOpen = enabled && !suspended && inSchedule
                 val asset = MarketAsset(code, code.replace('-', ' ').replace('_', ' '), activeId, isOpen)
-                if (isOpen) {
-                    if (open.size < MAX_OTC_ASSETS) open[activeId] = asset
-                } else if (closed.size < MAX_OTC_ASSETS) {
-                    closed[activeId] = asset
+                if (activeId > 0) {
+                    if (isOpen) open[activeId] = asset else closed[activeId] = asset
                 }
             }
         }
-        val onlyClosed = closed.filterKeys { it !in open }
+        // One shared cap of 70 assets across available and unavailable instruments.
+        // Available forex pairs are first, followed by closed forex pairs, then other markets.
+        val selected = (open.values + closed.values)
+            .distinctBy { it.activeId }
+            .sortedWith(
+                compareByDescending<MarketAsset> { it.isOpen && isCurrencyPair(it.code) }
+                    .thenByDescending { isCurrencyPair(it.code) }
+                    .thenByDescending { it.isOpen }
+                    .thenBy { it.activeId }
+            )
+            .take(MAX_ASSETS)
+        val selectedOpen = selected.filter { it.isOpen }
+        val selectedClosed = selected.filterNot { it.isOpen }
+        open.clear()
+        closed.clear()
+        selectedOpen.forEach { open[it.activeId] = it }
+        selectedClosed.forEach { closed[it.activeId] = it }
         assetsById = open
         discoveredOpenAssets = open.values.toList()
-        discoveredClosedAssets = onlyClosed.values.toList()
+        discoveredClosedAssets = closed.values.toList()
         BullxDiagnostics.log("Catálogo Bullx: ${discoveredOpenAssets.size} ativo(s) aberto(s), ${discoveredClosedAssets.size} fechado(s)/suspenso(s).")
         onAssets(discoveredOpenAssets, discoveredClosedAssets)
         // Subscribe only to the capped list of open OTC assets. The ID guard
         // prevents catalog refreshes from requesting the same history repeatedly.
         discoveredOpenAssets.forEach(::subscribeAsset)
-        BullxDiagnostics.log("Assinaturas de candles M5 enviadas somente para ${discoveredOpenAssets.size} ativos abertos; ${discoveredClosedAssets.size} fechados/suspensos ignorados.")
+        BullxDiagnostics.log("Assinaturas de candles M5 enviadas somente para ${discoveredOpenAssets.size} ativos disponíveis; ${discoveredClosedAssets.size} indisponíveis; limite total=$MAX_ASSETS; timeframe=${timeframe.label}.")
         if (open.isEmpty()) BullxDiagnostics.log("Nenhum ativo Digital está aberto neste momento.")
     }
 
