@@ -44,6 +44,7 @@ data class TradingUiState(
     val wins: Int = 0,
     val losses: Int = 0,
     val pendingResults: Int = 0,
+    val completedBacktests: Int = 0,
     val bullxStatus: String = "Desconectado",
     val isBullxConnected: Boolean = false,
     val isConnecting: Boolean = false,
@@ -87,6 +88,11 @@ class TradingViewModel @Inject constructor(
         val selectedTimeframe = settingsStore.loadTimeframe()
         repository.configureTimeframe(selectedTimeframe)
         repository.configureStrategies(primary, primaryEnabled, "", false)
+        viewModelScope.launch {
+            repository.completedBacktests.collect { count ->
+                _uiState.update { it.copy(completedBacktests = count) }
+            }
+        }
         _uiState.update { it.copy(
             primaryScript = primary,
             primaryScriptEnabled = primaryEnabled,
