@@ -367,9 +367,9 @@ fun MainScreen(
                             )
                             Text(
                                 if (uiState.selectedTimeframe == TradingTimeframe.M5)
-                                    "Varredura: primeiros 3 minutos"
+                                    "Varredura: 3:30–4:00 da vela"
                                 else
-                                    "Varredura: primeiros 10 minutos",
+                                    "Varredura: 13:30–14:00 da vela",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -389,12 +389,12 @@ fun MainScreen(
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text("BACKTESTS", fontWeight = FontWeight.Bold)
+                            Text("BACKTESTS FINALIZADOS", fontWeight = FontWeight.Bold)
                             Text(
                                 if (uiState.selectedTimeframe == TradingTimeframe.M5)
-                                    "Somente pré-sinais • 1 minuto"
+                                    "Pré-sinais • 4:00–4:30 da vela"
                                 else
-                                    "Somente pré-sinais • 3 minutos",
+                                    "Pré-sinais • 14:00–14:30 da vela",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
