@@ -218,7 +218,7 @@ class TradingRepository @Inject constructor(
     /**
      * Timeframe-specific cycle:
      * - M5: first 4 minutes backtest; during the final 60 seconds scan in descending backtest accuracy and emit immediately on the first valid pre-signal.
-     * - M15: first 10 minutes backtest; pre-signal scan from 5 minutes to 20 seconds remaining; emit at ~20 seconds.
+     * - M15: first 14 minutes backtest; during the final 60 seconds scan in descending backtest accuracy and emit immediately on the first valid pre-signal.
      * - persist each completed result in the app-private JSON cache and keep the in-memory copy warm.
      */
     @RequiresApi(Build.VERSION_CODES.O)
@@ -249,9 +249,9 @@ class TradingRepository @Inject constructor(
                     val latestMarketCandleTime = availablePairs.mapNotNull { latestCandleTimestampByPair[it] }.maxOrNull()
                     val currentBucket = latestMarketCandleTime?.let { (it / intervalMs) * intervalMs }
                     val millisToClose = currentBucket?.let { it + intervalMs - now } ?: -1L
-                    val backtestCutoffMs = if (timeframe == TradingTimeframe.M15) 5 * 60_000L else 60_000L
-                    val preSignalStartMs = if (timeframe == TradingTimeframe.M15) 5 * 60_000L else 60_000L
-                    val preSignalEndMs = if (timeframe == TradingTimeframe.M15) 20_000L else 0L
+                    val backtestCutoffMs = 60_000L
+                    val preSignalStartMs = 60_000L
+                    val preSignalEndMs = 0L
                     val inPreSignalWindow = currentBucket != null &&
                         millisToClose <= preSignalStartMs && millisToClose > preSignalEndMs
                     val changedPairs = synchronized(dirtyPairs) {
@@ -319,7 +319,7 @@ class TradingRepository @Inject constructor(
                         }.sortedBy { (_, _, cached) -> cached?.updatedAt ?: 0L }
 
                         backtestJob = launch(Dispatchers.Default) {
-                            val backtestWindowMinutes = if (timeframe == TradingTimeframe.M15) 10 else 4
+                            val backtestWindowMinutes = if (timeframe == TradingTimeframe.M15) 14 else 4
                             BullxDiagnostics.log("BACKTEST CICLO: ${openPairs.size} ativo(s) catalogados; até ${work.size} testes (CALL/PUT), janela de ${backtestWindowMinutes} minutos.")
                             for ((pair, direction, _) in work) {
                                 currentCoroutineContext().ensureActive()
@@ -393,12 +393,9 @@ class TradingRepository @Inject constructor(
 
                     // M5: as soon as the first valid pre-signal is found during the
                     // final 60 seconds, deliver it immediately after ranking by accuracy.
-                    // M15: keep delivery centered around 20 seconds before candle close.
-                    val deliveryWindow = if (timeframe == TradingTimeframe.M5) {
-                        millisToClose in 1L..60_000L
-                    } else {
-                        millisToClose in 15_000L..25_000L
-                    }
+                    // M5 and M15: deliver immediately when the first ranked valid pre-signal
+                    // is found anywhere in the final 60 seconds of the candle.
+                    val deliveryWindow = millisToClose in 1L..60_000L
                     if (currentBucket != null && deliveryWindow && signalSentBucket != currentBucket) {
                         // Rank the already-backtested assets from highest accuracy to lowest.
                         // The first asset in this order with a live Lua pre-signal is selected.
