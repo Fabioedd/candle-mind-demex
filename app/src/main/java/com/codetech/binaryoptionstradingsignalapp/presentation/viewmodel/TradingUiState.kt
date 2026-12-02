@@ -179,7 +179,6 @@ class TradingViewModel @Inject constructor(
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun trackSignalResult    @RequiresApi(Build.VERSION_CODES.O)
     private fun trackSignalResult(signal: TradingSignal) {
         val key = "${signal.pair.name}-${signal.type}-${signal.entryTime}"
         if (!trackedSignals.add(key)) return
@@ -246,13 +245,15 @@ class TradingViewModel @Inject constructor(
                 val currentLosses = statsPrefs.getInt("losses", 0)
                 val settled = currentWins + currentLosses
                 val accuracy = if (settled > 0) currentWins * 100.0 / settled else 0.0
-                val resultText = if (isWin) "WIN" else "LOSS"
-                val direction = if (signal.type == SignalType.BUY) "CALL" else "PUT"
-                val resultMessage = "RESULTADO DEMEX M5\nAtivo: " + signal.pair.displayName +
-                    "\nDireção: " + direction + "\nResultado: " + resultText +
-                    "\nPreço de entrada: " + entryPrice + "\nPreço final: " + expiryPrice +
-                    "\n\nPLACAR GERAL\nWIN: " + currentWins + " | LOSS: " + currentLosses +
-                    "\nAssertividade: " + String.format("%.1f", accuracy) + "%"
+                val resultText = if (isWin) "🟢 <b>VITÓRIA</b>" else "🔴 <b>DERROTA</b>"
+                val direction = if (signal.type == SignalType.BUY) "COMPRA" else "VENDA"
+                val resultMessage = "<b>📊 DEMEX • RESULTADO " + signal.timeframe.label + "</b>\\n\\n" + resultText +
+                    "\\n<b>Ativo:</b> " + telegramHtml(signal.pair.displayName) +
+                    "\\n<b>Direção:</b> " + direction +
+                    "\\n<b>Expiração:</b> " + signal.expiryMinutes + " minutos" +
+                    "\\n<b>Preço de entrada:</b> " + entryPrice + "\\n<b>Preço final:</b> " + expiryPrice +
+                    "\\n\\n<b>PLACAR GERAL</b>\\nVitórias: " + currentWins + " | Derrotas: " + currentLosses +
+                    "\\n<b>Assertividade:</b> " + String.format(java.util.Locale.US, "%.1f", accuracy) + "%"
                 val telegram = _uiState.value
                 if (telegram.telegramToken.isNotBlank() && telegram.telegramChatId.isNotBlank()) {
                     telegramNotifier.send(telegram.telegramToken, telegram.telegramChatId, resultMessage)
@@ -334,7 +335,7 @@ class TradingViewModel @Inject constructor(
         }
     }
 
-    private fun startAutomaticReconnect    private fun startAutomaticReconnect(email: String, password: String, timeframe: TradingTimeframe) {
+    private fun startAutomaticReconnect(email: String, password: String, timeframe: TradingTimeframe) {
         reconnectJob?.cancel()
         reconnectJob = viewModelScope.launch {
             var retryDelay = 5_000L
@@ -347,6 +348,7 @@ class TradingViewModel @Inject constructor(
                 }
                 _uiState.update { it.copy(
                     isBullxConnected = false,
+                    isConnecting = true,
                     bullxStatus = "Conexão perdida • reconectando...",
                     error = null
                 ) }
