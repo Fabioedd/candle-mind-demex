@@ -87,7 +87,6 @@ class TradingViewModel @Inject constructor(
         val selectedTimeframe = settingsStore.loadTimeframe()
         repository.configureTimeframe(selectedTimeframe)
         repository.configureStrategies(primary, primaryEnabled, "", false)
-        statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).apply()
         _uiState.update { it.copy(
             primaryScript = primary,
             primaryScriptEnabled = primaryEnabled,
@@ -96,8 +95,8 @@ class TradingViewModel @Inject constructor(
             selectedTimeframe = selectedTimeframe,
             telegramToken = settingsStore.telegramToken(),
             telegramChatId = settingsStore.telegramChatId(),
-            wins = 0,
-            losses = 0,
+            wins = statsPrefs.getInt("wins", 0),
+            losses = statsPrefs.getInt("losses", 0),
         ) }
     }
 
@@ -502,14 +501,13 @@ class TradingViewModel @Inject constructor(
         resultJobs.values.forEach { it.cancel() }
         resultJobs.clear()
         trackedSignals.clear()
-        statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).apply()
         repository.resetSessionSignals()
         _uiState.update { it.copy(
             currentSignal = null,
             previousSignal = null,
             signalHistory = emptyList(),
-            wins = 0,
-            losses = 0,
+            wins = statsPrefs.getInt("wins", 0),
+            losses = statsPrefs.getInt("losses", 0),
             pendingResults = 0,
             pairStatuses = emptyMap(),
             error = null
