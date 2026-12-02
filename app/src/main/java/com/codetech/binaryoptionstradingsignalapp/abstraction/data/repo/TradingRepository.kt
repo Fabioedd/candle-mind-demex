@@ -220,10 +220,11 @@ class TradingRepository @Inject constructor(
     fun getCandles(pair: CurrencyPair): List<Candle> = synchronized(candleHistory) { candleHistory[pair]?.toList() ?: emptyList() }
 
     /**
-     * DEMEX two-stage selection:
-     * M5 = 3 min pre-signal scan + 1 min selective backtest + final 1 min confirmation/delivery.
-     * M15 = 10 min pre-signal scan + 3 min selective backtest + final 2 min confirmation/delivery.
-     * Only currently open assets with a live feed are scanned; only assets with a preview signal are backtested.
+     * DEMEX pre-signal-first cycle for M5 and M15:
+     * Start scanning when 90 seconds remain. Every newly found pre-signal
+     * immediately starts its own directional backtest. At 30 seconds to close,
+     * rank completed tests and revalidate each candidate in rank order.
+     * Only currently open assets with a fresh live feed are eligible.
      */
     @RequiresApi(Build.VERSION_CODES.O)
     fun monitorOpenPairs(): Flow<TradingSignal> = flow {
@@ -232,14 +233,14 @@ class TradingRepository @Inject constructor(
             synchronized(dirtyPairs) { dirtyPairs.addAll(openPairs) }
             var lastCatalogRefresh = 0L
             var activeBucket: Long? = null
-            var backtestBucket: Long? = null
-            var backtestJob: Job? = null
             var signalSentBucket: Long? = null
             var cacheFlushBucket: Long? = null
             val candidateFingerprints = mutableMapOf<CurrencyPair, String>()
             val candidates = linkedMapOf<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision>()
             val scannedPairs = mutableSetOf<CurrencyPair>()
-            val completedBacktestKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+            val attemptedBacktestKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+            val completedBacktests = java.util.concurrent.ConcurrentHashMap<String, BacktestMemoryStore.Entry>()
+            val backtestJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
             fun backtestKey(pair: CurrencyPair, direction: SignalType) = "${pair.name}|${direction.name}"
 
             while (true) {
@@ -253,48 +254,47 @@ class TradingRepository @Inject constructor(
                     }
 
                     val intervalMs = timeframe.intervalMillis
-                    val scanWindowMs = if (timeframe == TradingTimeframe.M5) 3 * 60_000L else 10 * 60_000L
-                    val finalWindowMs = if (timeframe == TradingTimeframe.M5) 60_000L else 2 * 60_000L
-                    val backtestWindowMs = if (timeframe == TradingTimeframe.M5) 60_000L else 3 * 60_000L
-                    val backtestStartRemainingMs = finalWindowMs + backtestWindowMs
+                    // Identical relative timing for M5 and M15.
+                    val scanStartRemainingMs = 90_000L
+                    val deliveryWindowMs = 30_000L
                     val availablePairs = openPairs.filter { hasFreshLiveFeed(it, now) }
                     val latestMarketCandleTime = availablePairs.mapNotNull { latestCandleTimestampByPair[it] }.maxOrNull()
                     val currentBucket = latestMarketCandleTime?.let { (it / intervalMs) * intervalMs }
                     val millisToClose = currentBucket?.let { it + intervalMs - now } ?: -1L
-                    val elapsedInCandle = if (currentBucket != null) intervalMs - millisToClose else -1L
-                    val inScanWindow = currentBucket != null && elapsedInCandle >= 0L && elapsedInCandle < scanWindowMs
-                    val inBacktestWindow = currentBucket != null &&
-                        elapsedInCandle >= scanWindowMs && millisToClose > finalWindowMs &&
-                        millisToClose <= backtestStartRemainingMs
-                    val inDeliveryWindow = currentBucket != null && millisToClose in 1L..finalWindowMs
+                    val inScanWindow = currentBucket != null &&
+                        millisToClose in (deliveryWindowMs + 1)..scanStartRemainingMs
+                    val inDeliveryWindow = currentBucket != null && millisToClose in 1L..deliveryWindowMs
                     val changedPairs = synchronized(dirtyPairs) {
                         dirtyPairs.toList().also { dirtyPairs.removeAll(it.toSet()) }
                     }
+                    val scriptSnapshot = primaryScript
+                    val scriptEnabledSnapshot = primaryScriptEnabled
                     val scriptDigest = java.security.MessageDigest.getInstance("SHA-256")
-                        .digest(primaryScript.toByteArray(Charsets.UTF_8))
+                        .digest(scriptSnapshot.toByteArray(Charsets.UTF_8))
                         .take(8).joinToString("") { "%02x".format(it) }
-                    val strategyKey = "${scriptDigest}_${primaryScriptEnabled}_${timeframe.label}"
+                    val strategyKey = "${scriptDigest}_${scriptEnabledSnapshot}_${timeframe.label}"
 
                     if (currentBucket != null && currentBucket != activeBucket) {
-                        backtestJob?.cancel()
+                        backtestJobs.values.toList().forEach { it.cancel() }
+                        backtestJobs.clear()
                         activeBucket = currentBucket
                         _completedBacktests.value = 0
                         _preSignalAssetsAnalyzed.value = 0
                         _preSignalsFound.value = 0
-                        backtestBucket = null
                         signalSentBucket = null
                         cacheFlushBucket = null
                         candidateFingerprints.clear()
                         candidates.clear()
                         scannedPairs.clear()
-                        completedBacktestKeys.clear()
+                        attemptedBacktestKeys.clear()
+                        completedBacktests.clear()
                         BullxDiagnostics.log(
-                            "NOVO CICLO ${timeframe.label}: varredura inicial de pré-sinais; somente candidatos encontrados irão para o backtest."
+                            "NOVO CICLO ${timeframe.label}: aguardando faltar 1min30s para iniciar varredura e backtests simultâneos."
                         )
                     }
 
-                    // Phase 1: scan every currently available/live asset for a Lua preview.
-                    // Re-evaluate an asset when its live candle changes; count each asset once per candle.
+                    // Scan all currently available assets during the final 90-to-30 seconds.
+                    // Each pre-signal starts its own backtest immediately; scanning continues.
                     if (inScanWindow) {
                         val scanPairs = (changedPairs + availablePairs).distinct()
                         for (pair in scanPairs) {
@@ -311,134 +311,119 @@ class TradingRepository @Inject constructor(
                             }
 
                             val decision = withContext(Dispatchers.Default) {
-                                runCatching { luaStrategyEngine.preview(primaryScript, history) }.getOrNull()
+                                runCatching { luaStrategyEngine.preview(scriptSnapshot, history) }.getOrNull()
                             }
                             if (decision == null) {
                                 candidates.remove(pair)
-                            } else {
-                                candidates[pair] = decision
-                                BullxDiagnostics.log(
-                                    "PRÉ-SINAL ENCONTRADO ${timeframe.label}: ${pair.displayName} ${decision.type}; candidato encaminhado para backtest seletivo."
-                                )
-                            }
-                            _preSignalsFound.value = candidates.size
-                        }
-                    }
-
-                    // Phase 2: after the scan window, backtest only the assets/directions
-                    // that produced a pre-signal. No full-catalog CALL/PUT backtest is run.
-                    if (inBacktestWindow && currentBucket != null && backtestBucket != currentBucket) {
-                        backtestBucket = currentBucket
-                        val work = candidates.entries.mapNotNull { (pair, decision) ->
-                            if (pair !in availablePairs) return@mapNotNull null
-                            val candle = getCandles(pair).lastOrNull() ?: return@mapNotNull null
-                            if ((candle.timestamp / intervalMs) * intervalMs != currentBucket) return@mapNotNull null
-                            Triple(pair, decision.type, backtestMemory.get(pair.name, decision.type.name, timeframe.label, strategyKey))
-                        }.sortedBy { (_, _, cached) -> cached?.updatedAt ?: 0L }
-
-                        backtestJob = launch(Dispatchers.Default) {
-                            BullxDiagnostics.log(
-                                "BACKTEST SELETIVO ${timeframe.label}: ${scannedPairs.size} ativo(s) varridos; ${candidates.size} pré-sinal(is); ${work.size} teste(s) direcionais na janela de ${backtestWindowMs / 60_000L} minuto(s)."
-                            )
-                            for ((pair, direction, _) in work) {
-                                currentCoroutineContext().ensureActive()
-                                val remaining = currentBucket + intervalMs - System.currentTimeMillis()
-                                if (remaining <= finalWindowMs || !bullxConnected) break
-                                val closedHistory = getCandles(pair).dropLast(1)
-                                if (closedHistory.size < 321) {
-                                    BullxDiagnostics.log("BACKTEST IGNORADO: histórico insuficiente para ${pair.displayName}.")
-                                    continue
-                                }
-
-                                val backtestOutcome = runCatching {
-                                    luaStrategyEngine.backtest(
-                                        closedCandles = closedHistory,
-                                        targetType = direction,
-                                        primaryScript = primaryScript,
-                                        primaryEnabled = primaryScriptEnabled,
-                                        secondaryScript = "",
-                                        secondaryEnabled = false,
-                                        minimumTrades = 10,
-                                        maximumSamples = 120,
-                                        shouldContinue = {
-                                            bullxConnected &&
-                                                currentBucket + intervalMs - System.currentTimeMillis() > finalWindowMs
-                                        }
-                                    )
-                                }
-                                val result = backtestOutcome.getOrElse { error ->
-                                    BullxDiagnostics.log(
-                                        "ERRO BACKTEST SELETIVO ${pair.displayName} ${direction.name}: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}."
-                                    )
-                                    null
-                                }
-
-                                if (backtestOutcome.isSuccess &&
-                                    currentBucket + intervalMs - System.currentTimeMillis() > finalWindowMs
-                                ) {
-                                    _completedBacktests.value = _completedBacktests.value + 1
-                                    BullxDiagnostics.log("CONTADOR BACKTEST SELETIVO: ${_completedBacktests.value}/${work.size} concluído(s).")
-                                }
-                                if (result != null && result.trades > 0) {
-                                    completedBacktestKeys.add(backtestKey(pair, direction))
-                                    backtestMemory.put(
-                                        BacktestMemoryStore.Entry(
-                                            pairName = pair.name,
-                                            direction = direction.name,
-                                            timeframe = timeframe.label,
-                                            strategyKey = strategyKey,
-                                            accuracy = result.accuracy,
-                                            trades = result.trades,
-                                            wins = result.wins,
-                                            losses = result.losses,
-                                            updatedAt = System.currentTimeMillis()
-                                        )
-                                    )
-                                    BullxDiagnostics.log(
-                                        "BACKTEST SELETIVO SALVO: ${pair.displayName} ${direction.name}; assertividade=${"%.1f".format(java.util.Locale.US, result.accuracy)}%; amostra=${result.trades}."
-                                    )
-                                }
-                                yield()
-                            }
-                            backtestMemory.flush()
-                            BullxDiagnostics.log("JANELA DE BACKTEST SELETIVO ENCERRADA; resultados classificados para confirmação final.")
-                        }
-                    }
-
-                    // Hard cutoff: cancel backtests as soon as the final confirmation window starts.
-                    if (currentBucket != null && millisToClose in 1L..finalWindowMs && backtestBucket == currentBucket) {
-                        backtestJob?.cancel()
-                    }
-
-                    // Phase 3: rank by historical accuracy, then re-run Lua preview on current
-                    // live candles immediately before delivery. A stale preview is never sent.
-                    if (inDeliveryWindow && currentBucket != null && signalSentBucket != currentBucket) {
-                        val confirmedCandidates = mutableListOf<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, BacktestMemoryStore.Entry>>()
-                        for ((pair, originalDecision) in candidates) {
-                            if (pair !in availablePairs) continue
-                            val history = getCandles(pair)
-                            val candle = history.lastOrNull() ?: continue
-                            if ((candle.timestamp / intervalMs) * intervalMs != currentBucket) continue
-                            val key = backtestKey(pair, originalDecision.type)
-                            if (key !in completedBacktestKeys) continue
-                            val cached = backtestMemory.get(pair.name, originalDecision.type.name, timeframe.label, strategyKey) ?: continue
-                            val freshDecision = withContext(Dispatchers.Default) {
-                                runCatching { luaStrategyEngine.preview(primaryScript, history) }.getOrNull()
-                            }
-                            if (freshDecision == null || freshDecision.type != originalDecision.type) {
-                                BullxDiagnostics.log("PRÉ-SINAL DESCARTADO NA CONFIRMAÇÃO: ${pair.displayName}; condição não permanece válida.")
+                                _preSignalsFound.value = candidates.size
                                 continue
                             }
-                            confirmedCandidates.add(Triple(pair, freshDecision, cached))
+
+                            candidates[pair] = decision
+                            _preSignalsFound.value = candidates.size
+                            BullxDiagnostics.log(
+                                "PRÉ-SINAL ENCONTRADO ${timeframe.label}: ${pair.displayName} ${decision.type}; backtest iniciado imediatamente em paralelo à varredura."
+                            )
+
+                            val key = backtestKey(pair, decision.type)
+                            if (attemptedBacktestKeys.add(key)) {
+                                val job = launch(Dispatchers.Default) {
+                                    try {
+                                        val closedHistory = getCandles(pair).dropLast(1)
+                                        if (closedHistory.size < 321) {
+                                            BullxDiagnostics.log("BACKTEST IGNORADO: histórico insuficiente para ${pair.displayName}.")
+                                            return@launch
+                                        }
+                                        val outcome = runCatching {
+                                            luaStrategyEngine.backtest(
+                                                closedCandles = closedHistory,
+                                                targetType = decision.type,
+                                                primaryScript = scriptSnapshot,
+                                                primaryEnabled = scriptEnabledSnapshot,
+                                                secondaryScript = "",
+                                                secondaryEnabled = false,
+                                                minimumTrades = 10,
+                                                maximumSamples = 120,
+                                                shouldContinue = {
+                                                    bullxConnected &&
+                                                        activeBucket == currentBucket &&
+                                                        currentBucket + intervalMs - System.currentTimeMillis() > deliveryWindowMs
+                                                }
+                                            )
+                                        }
+                                        val result = outcome.getOrElse { error ->
+                                            BullxDiagnostics.log(
+                                                "ERRO BACKTEST ${pair.displayName} ${decision.type}: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}."
+                                            )
+                                            null
+                                        }
+                                        if (result != null && result.trades > 0 &&
+                                            bullxConnected && activeBucket == currentBucket &&
+                                            currentBucket + intervalMs - System.currentTimeMillis() > deliveryWindowMs
+                                        ) {
+                                            val entry = BacktestMemoryStore.Entry(
+                                                pairName = pair.name,
+                                                direction = decision.type.name,
+                                                timeframe = timeframe.label,
+                                                strategyKey = strategyKey,
+                                                accuracy = result.accuracy,
+                                                trades = result.trades,
+                                                wins = result.wins,
+                                                losses = result.losses,
+                                                updatedAt = System.currentTimeMillis()
+                                            )
+                                            completedBacktests[key] = entry
+                                            backtestMemory.put(entry)
+                                            _completedBacktests.value = completedBacktests.size
+                                            BullxDiagnostics.log(
+                                                "BACKTEST CONCLUÍDO: ${pair.displayName} ${decision.type}; assertividade=${"%.1f".format(java.util.Locale.US, result.accuracy)}%; amostra=${result.trades}."
+                                            )
+                                        }
+                                    } finally {
+                                        backtestJobs.remove(key)
+                                    }
+                                }
+                                backtestJobs[key] = job
+                            }
                         }
-                        val rankedCandidates = confirmedCandidates.sortedWith(
+                    }
+
+                    // At 30 seconds to close, stop unfinished tests and deliver the
+                    // best completed backtest whose live pre-signal still confirms.
+                    if (inDeliveryWindow && currentBucket != null && signalSentBucket != currentBucket) {
+                        signalSentBucket = currentBucket
+                        backtestJobs.values.toList().forEach { it.cancel() }
+                        backtestJobs.clear()
+
+                        val rankedCandidates = candidates.entries.mapNotNull { (pair, decision) ->
+                            if (pair !in availablePairs) return@mapNotNull null
+                            val entry = completedBacktests[backtestKey(pair, decision.type)] ?: return@mapNotNull null
+                            Triple(pair, decision, entry)
+                        }.sortedWith(
                             compareByDescending<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, BacktestMemoryStore.Entry>> { it.third.accuracy }
                                 .thenByDescending { it.third.trades }
                         )
 
-                        val best = rankedCandidates.firstOrNull()
+                        var best: Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, BacktestMemoryStore.Entry>? = null
+                        for ((pair, originalDecision, entry) in rankedCandidates) {
+                            if (pair !in availablePairs || !hasFreshLiveFeed(pair)) continue
+                            val history = getCandles(pair)
+                            val candle = history.lastOrNull() ?: continue
+                            if ((candle.timestamp / intervalMs) * intervalMs != currentBucket) continue
+                            val freshDecision = withContext(Dispatchers.Default) {
+                                runCatching { luaStrategyEngine.preview(scriptSnapshot, history) }.getOrNull()
+                            }
+                            if (freshDecision == null || freshDecision.type != originalDecision.type) {
+                                BullxDiagnostics.log(
+                                    "PRÉ-SINAL DESCARTADO NA CONFIRMAÇÃO: ${pair.displayName}; pré-sinal ausente ou direção alterada. Verificando próximo classificado."
+                                )
+                                continue
+                            }
+                            best = Triple(pair, freshDecision, entry)
+                            break
+                        }
+
                         if (best != null) {
-                            signalSentBucket = currentBucket
                             val (pair, decision, cached) = best
                             val candle = getCandles(pair).lastOrNull()
                             val signalTime = LocalDateTime.now()
@@ -470,12 +455,13 @@ class TradingRepository @Inject constructor(
                             synchronized(pendingSignalExpiries) { pendingSignalExpiries[signalKey] = expiryMillis }
                             lastGlobalSignalBucket = currentBucket
                             BullxDiagnostics.log(
-                                "SINAL ${timeframe.label} ENVIADO: ${pair.displayName} ${decision.type}; backtest=${"%.1f".format(java.util.Locale.US, cached.accuracy)}%; amostra=${cached.trades}; pré-sinal revalidado no instante da entrega."
+                                "SINAL ${timeframe.label} ENTREGUE: ${pair.displayName} ${decision.type}; backtest=${"%.1f".format(java.util.Locale.US, cached.accuracy)}%; amostra=${cached.trades}; pré-sinal revalidado aos 30 segundos finais."
                             )
                             emit(signal)
-                        } else if (millisToClose <= 2_000L) {
-                            signalSentBucket = currentBucket
-                            BullxDiagnostics.log("SEM SINAL: nenhum pré-sinal permaneceu válido após confirmação final.")
+                        } else {
+                            BullxDiagnostics.log(
+                                "SEM SINAL ${timeframe.label}: aos 30 segundos finais não havia backtest concluído com pré-sinal ainda válido."
+                            )
                         }
                         if (cacheFlushBucket != currentBucket) {
                             backtestMemory.flush()
@@ -483,7 +469,6 @@ class TradingRepository @Inject constructor(
                         }
                     }
 
-                    // Keep the cache ready for the next cycle without changing the sealed repository backup.
                     if (currentBucket != null && millisToClose in 1L..20_000L && cacheFlushBucket != currentBucket) {
                         backtestMemory.flush()
                         cacheFlushBucket = currentBucket
