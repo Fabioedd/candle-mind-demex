@@ -397,6 +397,10 @@ class TradingRepository @Inject constructor(
                         val scanPairs = (changedPairs + availablePairs).distinct()
                         for (pair in scanPairs) {
                             currentCoroutineContext().ensureActive()
+                            if (currentBucket + intervalMs - System.currentTimeMillis() <= deliveryWindowMs) {
+                                BullxDiagnostics.log("M15/M5: limite de varredura atingido; encerrando a busca para iniciar a classificação no horário de entrega.")
+                                break
+                            }
                             if (pair !in availablePairs) continue
                             val history = getCandles(pair)
                             val activeCandle = history.lastOrNull() ?: continue
