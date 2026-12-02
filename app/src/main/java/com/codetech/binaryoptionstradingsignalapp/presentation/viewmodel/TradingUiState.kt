@@ -16,6 +16,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNo
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.MonitoringForegroundService
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
+import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimeframe
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
@@ -45,6 +46,8 @@ data class TradingUiState(
     val pendingResults: Int = 0,
     val bullxStatus: String = "Desconectado",
     val isBullxConnected: Boolean = false,
+    val isConnecting: Boolean = false,
+    val selectedTimeframe: TradingTimeframe = TradingTimeframe.M5,
     val primaryScript: String = "",
     val primaryScriptEnabled: Boolean = false,
     val secondaryScript: String = "",
@@ -80,16 +83,17 @@ class TradingViewModel @Inject constructor(
 
     init {
         val primary = settingsStore.loadPrimaryScript()
-        val secondary = settingsStore.loadSecondaryScript()
         val primaryEnabled = settingsStore.isPrimaryEnabled()
-        val secondaryEnabled = settingsStore.isSecondaryEnabled()
-        repository.configureStrategies(primary, primaryEnabled, secondary, secondaryEnabled)
+        val selectedTimeframe = settingsStore.loadTimeframe()
+        repository.configureTimeframe(selectedTimeframe)
+        repository.configureStrategies(primary, primaryEnabled, "", false)
         statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).apply()
         _uiState.update { it.copy(
             primaryScript = primary,
             primaryScriptEnabled = primaryEnabled,
-            secondaryScript = secondary,
-            secondaryScriptEnabled = secondaryEnabled,
+            secondaryScript = "",
+            secondaryScriptEnabled = false,
+            selectedTimeframe = selectedTimeframe,
             telegramToken = settingsStore.telegramToken(),
             telegramChatId = settingsStore.telegramChatId(),
             wins = 0,
@@ -101,6 +105,12 @@ class TradingViewModel @Inject constructor(
     fun updatePrimaryEnabled(value: Boolean) { _uiState.update { it.copy(primaryScriptEnabled = value) } }
     fun updateSecondaryScript(value: String) { _uiState.update { it.copy(secondaryScript = value) } }
     fun updateSecondaryEnabled(value: Boolean) { _uiState.update { it.copy(secondaryScriptEnabled = value) } }
+    fun updateTimeframe(value: TradingTimeframe) {
+        if (_uiState.value.isBullxConnected || _uiState.value.isConnecting) return
+        settingsStore.saveTimeframe(value)
+        repository.configureTimeframe(value)
+        _uiState.update { it.copy(selectedTimeframe = value) }
+    }
     fun updateTelegramToken(value: String) { _uiState.update { it.copy(telegramToken = value) } }
     fun updateTelegramChatId(value: String) { _uiState.update { it.copy(telegramChatId = value) } }
 
@@ -110,13 +120,9 @@ class TradingViewModel @Inject constructor(
             _uiState.update { it.copy(error = "O Script 1 está ativo, mas o código Lua está vazio.") }
             return
         }
-        if (state.secondaryScriptEnabled && state.secondaryScript.isBlank()) {
-            _uiState.update { it.copy(error = "O Script 2 está ativo, mas o código Lua está vazio.") }
-            return
-        }
-        settingsStore.saveScripts(state.primaryScript, state.primaryScriptEnabled, state.secondaryScript, state.secondaryScriptEnabled)
+        settingsStore.saveScripts(state.primaryScript, state.primaryScriptEnabled, "", false)
         settingsStore.saveTelegram(state.telegramToken, state.telegramChatId)
-        repository.configureStrategies(state.primaryScript, state.primaryScriptEnabled, state.secondaryScript, state.secondaryScriptEnabled)
+        repository.configureStrategies(state.primaryScript, state.primaryScriptEnabled, "", false)
         _uiState.update {
             it.copy(
                 telegramStatus = if (state.telegramToken.isBlank() || state.telegramChatId.isBlank())
@@ -133,7 +139,7 @@ class TradingViewModel @Inject constructor(
             _uiState.update { it.copy(telegramStatus = "Testando envio...") }
             val result = telegramNotifier.send(
                 state.telegramToken, state.telegramChatId,
-                "Candle Mind DEMEX conectado ao Telegram. Alertas M5 e resultados serão enviados aqui."
+                "Candle Mind DEMEX conectado ao Telegram. Alertas M5/M15 e resultados serão enviados aqui."
             )
             _uiState.update {
                 it.copy(telegramStatus = result.fold(
@@ -144,21 +150,27 @@ class TradingViewModel @Inject constructor(
         }
     }
 
+    private fun telegramHtml(value: String): String =
+        value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
     private fun sendTelegramSignal(signal: TradingSignal) {
         val state = _uiState.value
         if (state.telegramToken.isBlank() || state.telegramChatId.isBlank()) return
-        val direction = if (signal.type == SignalType.BUY) "CALL" else "PUT"
+        val direction = if (signal.type == SignalType.BUY) "🟢 <b>COMPRA</b>" else "🔴 <b>VENDA</b>"
         val formatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
         val entry = signal.entryTime.format(formatter)
         val expiry = signal.entryTime.plusMinutes(signal.expiryMinutes.toLong()).format(formatter)
         val backtestLine = signal.backtestAccuracy?.let {
-            "\nBacktest histórico: " + String.format(java.util.Locale.US, "%.1f", it) +
-                "% (" + signal.backtestTrades + " operações)"
-        } ?: ""
-        val message = "SINAL DEMEX M5\nAtivo: " + signal.pair.displayName +
-            "\nDireção: " + direction + "\nEntrada: " + entry +
-            "\nExpiração: " + signal.expiryMinutes + " minutos (até " + expiry + ")" +
-            "\nPontuação técnica: " + signal.confidence + "/100" + backtestLine + "\n" + signal.reason
+            "<b>Assertividade do backtest:</b> " +
+                String.format(java.util.Locale.US, "%.1f", it) + "% (" + signal.backtestTrades + " operações)"
+        } ?: "<b>Assertividade do backtest:</b> indisponível"
+        val message = "<b>📊 DEMEX • NOVO SINAL</b>\n\n" + direction +
+            "\n<b>Ativo:</b> " + telegramHtml(signal.pair.displayName) +
+            "\n<b>Timeframe:</b> " + signal.timeframe.label +
+            "\n<b>Expiração:</b> " + signal.expiryMinutes + " minutos" +
+            "\n<b>Entrada:</b> " + entry + " (até " + expiry + ")" +
+            "\n" + backtestLine +
+            "\n\n<i>" + telegramHtml(signal.reason) + "</i>"
         viewModelScope.launch {
             telegramNotifier.send(state.telegramToken, state.telegramChatId, message).onFailure { error ->
                 _uiState.update { current -> current.copy(telegramStatus = "Falha ao enviar sinal: " + (error.message ?: "erro")) }
@@ -167,6 +179,7 @@ class TradingViewModel @Inject constructor(
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
+    private fun trackSignalResult    @RequiresApi(Build.VERSION_CODES.O)
     private fun trackSignalResult(signal: TradingSignal) {
         val key = "${signal.pair.name}-${signal.type}-${signal.entryTime}"
         if (!trackedSignals.add(key)) return
@@ -263,17 +276,26 @@ class TradingViewModel @Inject constructor(
 
     fun clearRememberedBullxCredentials() = settingsStore.clearBullxCredentials()
 
-    fun connectBullx(email: String, password: String, rememberCredentials: Boolean = false) {
+    fun connectBullx(
+        email: String,
+        password: String,
+        rememberCredentials: Boolean = false,
+        timeframe: TradingTimeframe = _uiState.value.selectedTimeframe
+    ) {
         if (rememberCredentials) settingsStore.saveBullxCredentials(email, password)
         else settingsStore.clearBullxCredentials()
         savedBullxEmail = email.trim()
         savedBullxPassword = password
+        settingsStore.saveTimeframe(timeframe)
+        repository.configureTimeframe(timeframe)
         reconnectJob?.cancel()
         reconnectJob = null
         connectionJob?.cancel()
         connectionJob = viewModelScope.launch {
             var retryDelay = 5_000L
             _uiState.update { it.copy(
+                selectedTimeframe = timeframe,
+                isConnecting = true,
                 bullxStatus = "Conectando à BullX...",
                 error = null,
                 isBullxConnected = false
@@ -281,17 +303,19 @@ class TradingViewModel @Inject constructor(
             while (true) {
                 try {
                     withContext(Dispatchers.IO) {
-                        repository.connectBullx(email.trim(), password)
+                        repository.connectBullx(email.trim(), password, timeframe)
                     }
                     _uiState.update { it.copy(
                         isBullxConnected = true,
-                        bullxStatus = "BullX conectada • análise M5 ativa",
+                        isConnecting = false,
+                        bullxStatus = "BullX conectada • análise ${timeframe.label} ativa",
                         openPairs = repository.getOpenPairs(),
                         closedPairs = repository.getClosedPairs(),
                         error = null
                     ) }
-                    BullxDiagnostics.log("Conexão BullX estabelecida. Etapa CONECTAR concluída: catálogo de ativos separado; scripts Lua, backtest e monitoramento permanecem parados até o usuário iniciar MONITORAMENTO.")
-                    startAutomaticReconnect(email.trim(), password)
+                    BullxDiagnostics.log("BullX conectada; iniciando a análise ${timeframe.label} automaticamente.")
+                    startAutomaticReconnect(email.trim(), password, timeframe)
+                    startMonitoring(resetSession = true)
                     return@launch
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
@@ -299,6 +323,7 @@ class TradingViewModel @Inject constructor(
                     BullxDiagnostics.log("Conexão inicial falhou; nova tentativa em ${retryDelay / 1000}s: ${error.message ?: error.javaClass.simpleName}")
                     _uiState.update { it.copy(
                         isBullxConnected = false,
+                        isConnecting = true,
                         bullxStatus = "Sem conexão • tentando novamente em ${retryDelay / 1000}s",
                         error = "Não foi possível conectar. O DEMEX continuará tentando automaticamente."
                     ) }
@@ -309,7 +334,7 @@ class TradingViewModel @Inject constructor(
         }
     }
 
-    private fun startAutomaticReconnect(email: String, password: String) {
+    private fun startAutomaticReconnect    private fun startAutomaticReconnect(email: String, password: String, timeframe: TradingTimeframe) {
         reconnectJob?.cancel()
         reconnectJob = viewModelScope.launch {
             var retryDelay = 5_000L
@@ -327,10 +352,11 @@ class TradingViewModel @Inject constructor(
                 ) }
                 try {
                     BullxDiagnostics.log("Reconexão automática BullX iniciada; tentativa em andamento.")
-                    withContext(Dispatchers.IO) { repository.connectBullx(email, password) }
+                    withContext(Dispatchers.IO) { repository.connectBullx(email, password, timeframe) }
                     _uiState.update { it.copy(
                         isBullxConnected = true,
-                        bullxStatus = "BullX reconectada • análise M5 retomada",
+                        isConnecting = false,
+                        bullxStatus = "BullX reconectada • análise ${timeframe.label} retomada",
                         openPairs = repository.getOpenPairs(),
                         closedPairs = repository.getClosedPairs(),
                         error = null
@@ -347,6 +373,7 @@ class TradingViewModel @Inject constructor(
                     BullxDiagnostics.log("Reconexão BullX falhou; próxima tentativa em ${retryDelay / 1000}s: ${error.message ?: error.javaClass.simpleName}")
                     _uiState.update { it.copy(
                         isBullxConnected = false,
+                        isConnecting = true,
                         bullxStatus = "Sem conexão • nova tentativa em ${retryDelay / 1000}s",
                         error = null
                     ) }
@@ -367,7 +394,7 @@ class TradingViewModel @Inject constructor(
         resumeMonitoringAfterReconnect = false
         stopMonitoring()
         repository.disconnectBullx()
-        _uiState.update { it.copy(isBullxConnected = false, isMonitoring = false, openPairs = emptyList(), closedPairs = emptyList(), pairStatuses = emptyMap(), bullxStatus = "Desconectado") }
+        _uiState.update { it.copy(isBullxConnected = false, isConnecting = false, isMonitoring = false, openPairs = emptyList(), closedPairs = emptyList(), pairStatuses = emptyMap(), bullxStatus = "Desconectado") }
     }
 
     // Start monitoring in a guarded ViewModel coroutine.
