@@ -221,9 +221,9 @@ class TradingRepository @Inject constructor(
 
     /**
      * DEMEX pre-signal-first cycle for M5 and M15:
-     * Scan for pre-signals from 90 seconds down to 60 seconds remaining. Every found pre-signal
-     * immediately starts its own directional backtest. Stop scanning at 60 seconds; at 30 seconds to close,
-     * rank completed tests and revalidate each candidate in rank order.
+     * Scan for pre-signals from 90 seconds down to 60 seconds remaining, freeze the list,
+     * then start one directional backtest for every frozen candidate. At 30 seconds to close,
+     * rank usable completed tests and revalidate each candidate in rank order.
      * Only currently open assets with a fresh live feed are eligible.
      */
     @RequiresApi(Build.VERSION_CODES.O)
@@ -242,6 +242,7 @@ class TradingRepository @Inject constructor(
             val attemptedBacktestKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
             val completedBacktests = java.util.concurrent.ConcurrentHashMap<String, BacktestMemoryStore.Entry>()
             val backtestJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
+            val backtestCounterLock = Any()
             fun backtestKey(pair: CurrencyPair, direction: SignalType) = "${pair.name}|${direction.name}"
 
             while (true) {
@@ -375,6 +376,24 @@ class TradingRepository @Inject constructor(
                                         )
                                         null
                                     }
+
+                                    // The progress counter measures successful engine runs,
+                                    // not only tests that produced trades usable for ranking.
+                                    // A zero-trade result is still a completed backtest.
+                                    if (outcome.isSuccess &&
+                                        bullxConnected && activeBucket == currentBucket &&
+                                        currentBucket + intervalMs - System.currentTimeMillis() > deliveryWindowMs
+                                    ) {
+                                        synchronized(backtestCounterLock) {
+                                            _completedBacktests.value = _completedBacktests.value + 1
+                                        }
+                                        if (result != null && result.trades == 0) {
+                                            BullxDiagnostics.log(
+                                                "BACKTEST FINALIZADO SEM OPERAÇÕES: ${pair.displayName} ${decision.type}; contabilizado no progresso, mas fora da classificação."
+                                            )
+                                        }
+                                    }
+
                                     if (result != null && result.trades > 0 &&
                                         bullxConnected && activeBucket == currentBucket &&
                                         currentBucket + intervalMs - System.currentTimeMillis() > deliveryWindowMs
@@ -392,7 +411,6 @@ class TradingRepository @Inject constructor(
                                         )
                                         completedBacktests[key] = entry
                                         backtestMemory.put(entry)
-                                        _completedBacktests.value = completedBacktests.size
                                         BullxDiagnostics.log(
                                             "BACKTEST CONCLUÍDO: ${pair.displayName} ${decision.type}; assertividade=${"%.1f".format(java.util.Locale.US, result.accuracy)}%; amostra=${result.trades}."
                                         )
