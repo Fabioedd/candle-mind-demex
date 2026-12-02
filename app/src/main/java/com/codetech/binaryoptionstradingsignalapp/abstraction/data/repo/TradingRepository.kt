@@ -234,6 +234,8 @@ class TradingRepository @Inject constructor(
             var cacheFlushBucket: Long? = null
             val candidateFingerprints = mutableMapOf<CurrencyPair, String>()
             val candidates = linkedMapOf<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision>()
+            val completedBacktestKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+            fun backtestKey(pair: CurrencyPair, direction: SignalType) = "${pair.name}|${direction.name}"
 
             while (true) {
                 try {
@@ -271,6 +273,7 @@ class TradingRepository @Inject constructor(
                         cacheFlushBucket = null
                         candidateFingerprints.clear()
                         candidates.clear()
+                        completedBacktestKeys.clear()
                         BullxDiagnostics.log("NOVO CICLO ${timeframe.label}: memória carregada; iniciando backtests incrementais para os ativos disponíveis.")
                     }
 
@@ -358,6 +361,7 @@ class TradingRepository @Inject constructor(
                                     BullxDiagnostics.log("CONTADOR BACKTEST: ${_completedBacktests.value} concluído(s) nesta vela.")
                                 }
                                 if (result != null && result.trades > 0) {
+                                    completedBacktestKeys.add(backtestKey(pair, direction))
                                     backtestMemory.put(
                                         BacktestMemoryStore.Entry(
                                             pairName = pair.name,
@@ -390,6 +394,7 @@ class TradingRepository @Inject constructor(
                     if (currentBucket != null && inPreSignalWindow) {
                         val eligibleCount = candidates.count { (pair, decision) ->
                             pair in availablePairs &&
+                                backtestKey(pair, decision.type) in completedBacktestKeys &&
                                 backtestMemory.get(pair.name, decision.type.name, timeframe.label, strategyKey) != null
                         }
                         if (eligibleCount > 0) {
@@ -409,6 +414,7 @@ class TradingRepository @Inject constructor(
                             if (pair !in availablePairs) return@mapNotNull null
                             val candle = getCandles(pair).lastOrNull() ?: return@mapNotNull null
                             if ((candle.timestamp / intervalMs) * intervalMs != currentBucket) return@mapNotNull null
+                            if (backtestKey(pair, decision.type) !in completedBacktestKeys) return@mapNotNull null
                             val cached = backtestMemory.get(pair.name, decision.type.name, timeframe.label, strategyKey)
                                 ?: return@mapNotNull null
                             if (System.currentTimeMillis() - cached.updatedAt > intervalMs * 3L) return@mapNotNull null
