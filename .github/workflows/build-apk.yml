@@ -1,5 +1,6 @@
 name: Build APK
 # Build and publish only the installable debug APK. Do not create a separate unsigned Release artifact.
+# CI validation for the current DEMEX M5/M15 backtest and immediate-delivery implementation.
 
 on:
   workflow_dispatch:
