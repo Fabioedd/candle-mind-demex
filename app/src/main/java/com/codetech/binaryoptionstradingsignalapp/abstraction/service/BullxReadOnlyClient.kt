@@ -247,7 +247,7 @@ class BullxReadOnlyClient(
         // Merge all catalog sections that Bullx actually returns. Some accounts
         // expose Digital assets under turbo, while other protocol versions also
         // include binary; reading only the first section silently drops assets.
-        val sections = listOf("digital", "binary", "turbo").mapNotNull { key ->
+        val sections = listOf("digital", "turbo").mapNotNull { key ->
             msg.optJSONObject(key)?.optJSONObject("actives")?.let { key to it }
         }
         val mergedActives = JSONObject()
@@ -265,7 +265,7 @@ class BullxReadOnlyClient(
                 "chaves-raiz=${msg.keys().asSequence().joinToString(",")}."
         )
         if (catalogSection == null) {
-            BullxDiagnostics.log("Catálogo não reconhecido: initialization-data sem digital, turbo ou binary; nenhum ativo será inventado.")
+            BullxDiagnostics.log("Catálogo não reconhecido: initialization-data sem digital ou turbo; nenhum ativo será inventado.")
             onAssets(emptyList(), emptyList())
             return
         }
@@ -379,7 +379,7 @@ class BullxReadOnlyClient(
 
         when (name) {
             "initialization-data" -> {
-                val containers = listOf("digital", "binary", "turbo").mapNotNull { key -> msg.optJSONObject(key)?.let { key to it } }
+                val containers = listOf("digital", "turbo").mapNotNull { key -> msg.optJSONObject(key)?.let { key to it } }
                 BullxDiagnostics.log(
                     "Estrutura do catálogo: chaves-raiz=${msg.keys().asSequence().joinToString(",")}; " +
                         "seções=${containers.map { it.first }}; total-actives=${containers.sumOf { it.second.optJSONObject("actives")?.length() ?: 0 }}."
