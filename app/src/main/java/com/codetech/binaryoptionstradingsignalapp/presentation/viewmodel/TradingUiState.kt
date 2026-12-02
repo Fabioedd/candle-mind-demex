@@ -196,8 +196,8 @@ class TradingViewModel @Inject constructor(
                 // A interface só manda o sinal para o histórico quando sua expiração termina.
                 archiveExpiredSignal(signal)
 
-                // Accept either one M5 candle or the smaller candles that compose
-                // the same M5 interval. This avoids losing results on timestamp
+                // Accept candles from the selected timeframe or smaller feed updates
+                // that compose the same expiry interval. This avoids losing results on timestamp
                 // precision differences between Bullx candle feeds.
                 fun expiryCandles() = repository.getCandles(signal.pair)
                     .filter { it.timestamp >= entryMillis && it.timestamp < expiryMillis }
@@ -258,7 +258,7 @@ class TradingViewModel @Inject constructor(
                     telegramNotifier.send(telegram.telegramToken, telegram.telegramChatId, resultMessage)
                 }
                 BullxDiagnostics.log(
-                    "RESULTADO DIGITAL M5: " + signal.pair.displayName + " " + signal.type +
+                    "RESULTADO DIGITAL ${signal.timeframe.label}: " + signal.pair.displayName + " " + signal.type +
                         "; entrada=" + entryPrice + "; vencimento=" + expiryPrice + "; resultado=" + resultText + "."
                 )
             } finally {
@@ -447,7 +447,7 @@ class TradingViewModel @Inject constructor(
                         val currentClosed = repository.getClosedPairs()
                         currentOpen.filter { initialized.add(it) }.forEach { pair ->
                             repository.initializePair(pair)
-                            BullxDiagnostics.log("Ativo Digital disponível e adicionado à análise M5: ${pair.displayName}.")
+                            BullxDiagnostics.log("Ativo disponível e adicionado à análise ${_uiState.value.selectedTimeframe.label}: ${pair.displayName}.")
                         }
                         // Atualiza os valores do painel Lua durante o monitoramento.
                         currentOpen.forEach { pair -> updatePairStatus(pair, true) }
