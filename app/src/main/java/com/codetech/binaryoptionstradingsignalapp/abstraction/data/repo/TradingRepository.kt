@@ -1,7 +1,6 @@
 package com.codetech.binaryoptionstradingsignalapp.abstraction.data.repo
 
 import android.os.Build
-import android.content.Context
 import android.util.Log
 import androidx.annotation.RequiresApi
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
@@ -29,7 +28,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -38,7 +36,6 @@ class TradingRepository @Inject constructor(
     private val apiService: AlphaVantageService,
     private val simulator: MarketDataSimulator,
     private val luaStrategyEngine: LuaStrategyEngine,
-    @ApplicationContext private val appContext: Context,
     private val backtestMemory: BacktestMemoryStore
 ) {
     private val candleHistory = mutableMapOf<CurrencyPair, MutableList<Candle>>()
