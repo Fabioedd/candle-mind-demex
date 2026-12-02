@@ -283,7 +283,7 @@ fun MainScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "${uiState.openPairs.size} disponíveis • ${uiState.closedPairs.size} indisponíveis • limite total 70 • ${uiState.selectedTimeframe.label}",
+                            "${uiState.openPairs.size} disponíveis • ${uiState.closedPairs.size} indisponíveis • catálogo dinâmico • ${uiState.selectedTimeframe.label}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
