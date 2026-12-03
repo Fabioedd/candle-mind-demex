@@ -58,6 +58,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Trading
 import com.codetech.binaryoptionstradingsignalapp.presentation.viewmodel.TradingViewModel
 import kotlinx.coroutines.delay
 import java.time.ZoneId
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 @RequiresApi(Build.VERSION_CODES.O)
@@ -68,6 +69,14 @@ fun MainScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val connectionLogs by BullxDiagnostics.lines.collectAsState()
+    var currentClock by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            currentClock = LocalDateTime.now()
+            delay(1_000L)
+        }
+    }
+    val clockText = currentClock.format(DateTimeFormatter.ofPattern("HH:mm:ss"))
     val clipboardManager = LocalClipboardManager.current
     val rememberedBullxCredentials = remember { viewModel.loadRememberedBullxCredentials() }
     var bullxEmail by remember { mutableStateOf(rememberedBullxCredentials?.first ?: "") }
@@ -256,6 +265,41 @@ fun MainScreen(
                 }
 
 
+
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("RELÓGIO", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                clockText,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            "PAINEL DE BUSCA • PRÉ-SINAL • BACKTEST",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (connectionLogs.isEmpty()) "Aguardando os registros da varredura M5."
+                                else connectionLogs.takeLast(8).joinToString("\\n"),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 112.dp).verticalScroll(rememberScrollState()),
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
 
                 // Dois sinais do mesmo tamanho: o anterior à esquerda e o mais novo à direita.
                 if (uiState.previousSignal != null || uiState.currentSignal != null) {
