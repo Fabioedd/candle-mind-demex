@@ -292,7 +292,7 @@ fun MainScreen(
                         )
                         Text(
                             text = if (connectionLogs.isEmpty()) "Aguardando os registros da varredura M5."
-                                else connectionLogs.takeLast(8).joinToString("\\n"),
+                                else connectionLogs.takeLast(8).joinToString("\n"),
                             modifier = Modifier.fillMaxWidth().heightIn(max = 112.dp).verticalScroll(rememberScrollState()),
                             fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.labelSmall,
