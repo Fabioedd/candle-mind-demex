@@ -13,7 +13,11 @@ data class LuaDecision(
     val type: SignalType,
     val confidence: Int,
     val reason: String,
-    val panel: StrategyPanelData?
+    val panel: StrategyPanelData?,
+    val isPreSignal: Boolean = false,
+    val stage: String = "SIGNAL",
+    val trigger: String = "",
+    val eventId: String = ""
 )
 
 data class StrategyBacktest(
@@ -144,8 +148,16 @@ class LuaStrategyEngine {
         )
 
         val confidence = result.get("confidence").optint(70).takeIf { it > 0 }?.coerceIn(1, 100) ?: 70
-        val reason = result.get("reason").optjstring("Sinal confirmado pelo script Lua")
-        return Execution(LuaDecision(type, confidence, reason, panel), panel)
+        val reason = result.get("reason").optjstring("Pré-sinal identificado pelo script Lua")
+        val stage = result.get("stage").optjstring("SIGNAL").uppercase()
+        val isPreSignal = result.get("is_pre_signal").toboolean() ||
+            stage == "PRE_SIGNAL" || stage == "PRESIGNAL" || stage == "PRE-SIGNAL"
+        val trigger = result.get("trigger").optjstring("")
+        val eventId = result.get("event_id").optjstring("")
+        return Execution(
+            LuaDecision(type, confidence, reason, panel, isPreSignal, stage, trigger, eventId),
+            panel
+        )
     }
 
     fun analyze(script: String, candles: List<Candle>, onRejected: (String) -> Unit = {}): LuaDecision? {
@@ -245,7 +257,15 @@ class LuaStrategyEngine {
         val reason = if (first != null && second != null)
             "Script 1 + Script 2 confirmaram ${if (selected.type == SignalType.BUY) "CALL" else "PUT"} | ${first.reason} | ${second.reason}"
         else selected.reason
-        return selected.copy(confidence = confidence, reason = reason, panel = mergedPanel)
+        return selected.copy(
+            confidence = confidence,
+            reason = reason,
+            panel = mergedPanel,
+            isPreSignal = (first?.isPreSignal ?: true) && (second?.isPreSignal ?: true),
+            stage = if ((first?.isPreSignal ?: true) && (second?.isPreSignal ?: true)) "PRE_SIGNAL" else selected.stage,
+            trigger = listOfNotNull(first?.trigger?.takeIf { it.isNotBlank() }, second?.trigger?.takeIf { it.isNotBlank() }).joinToString(" + "),
+            eventId = listOfNotNull(first?.eventId?.takeIf { it.isNotBlank() }, second?.eventId?.takeIf { it.isNotBlank() }).joinToString("|")
+        )
     }
 
     fun inspectConfigured(
