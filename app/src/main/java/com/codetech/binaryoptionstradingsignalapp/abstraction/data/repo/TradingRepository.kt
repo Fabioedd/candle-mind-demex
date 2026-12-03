@@ -383,10 +383,7 @@ class TradingRepository @Inject constructor(
                         attemptedBacktestKeys.clear()
                         completedBacktests.clear()
                         BullxDiagnostics.log(
-                            if (isM15)
-                                "NOVO CICLO M15: varredura e backtests simultâneos de 13min30s restantes até 30s restantes; aos 30s, encerra testes pendentes e envia o melhor resultado válido."
-                            else
-                                "NOVO CICLO M5: varredura inicia faltando 1min30s; cada pré-sinal inicia backtest imediatamente; lista congela faltando 1min e entrega ocorre faltando 30s."
+                            "NOVO CICLO ${timeframe.label}: varredura de 90s a 45s restantes; cada pré-sinal inicia backtest imediatamente; aos 45s, encerra testes pendentes e envia o melhor resultado ainda válido."
                         )
                     }
 
