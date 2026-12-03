@@ -149,11 +149,17 @@ class LuaStrategyEngine {
 
         val confidence = result.get("confidence").optint(70).takeIf { it > 0 }?.coerceIn(1, 100) ?: 70
         val reason = result.get("reason").optjstring("Pré-sinal identificado pelo script Lua")
-        val stage = result.get("stage").optjstring("SIGNAL").uppercase()
-        val isPreSignal = result.get("is_pre_signal").toboolean() ||
-            stage == "PRE_SIGNAL" || stage == "PRESIGNAL" || stage == "PRE-SIGNAL"
+        val declaredStage = result.get("stage").optjstring("SIGNAL").uppercase()
         val trigger = result.get("trigger").optjstring("")
         val eventId = result.get("event_id").optjstring("")
+
+        // Universal intrabar anticipation:
+        // Lua strategies are evaluated against the latest live candle. Any CALL/PUT
+        // they return during the pre-signal window is treated as a provisional candidate,
+        // even when the script uses the older contract and does not export PRE_SIGNAL.
+        // Explicit metadata remains available for scripts that provide richer context.
+        val isPreSignal = type != SignalType.NONE
+        val stage = if (isPreSignal) "PRE_SIGNAL" else declaredStage
         return Execution(
             LuaDecision(type, confidence, reason, panel, isPreSignal, stage, trigger, eventId),
             panel
