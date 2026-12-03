@@ -436,12 +436,10 @@ class TradingRepository @Inject constructor(
                     // best completed backtest whose live pre-signal still confirms.
                     if (inDeliveryWindow && currentBucket != null && signalSentBucket != currentBucket) {
                         signalSentBucket = currentBucket
-                        if (isM15) {
-                            val finalCandidates = candidates.toMap()
-                            BullxDiagnostics.log(
-                                "M15: varredura encerrada faltando 45 segundos; ${finalCandidates.size} pré-sinal(is) congelados. Backtests iniciados durante toda a varredura; classificando os que terminaram."
-                            )
-                        }
+                        val finalCandidates = candidates.toMap()
+                        BullxDiagnostics.log(
+                            "${timeframe.label}: varredura encerrada faltando 45 segundos; ${finalCandidates.size} pré-sinal(is) congelados. Backtests iniciados durante toda a janela; classificando os que terminaram."
+                        )
                         backtestJobs.values.toList().forEach { it.cancel() }
                         backtestJobs.clear()
 
