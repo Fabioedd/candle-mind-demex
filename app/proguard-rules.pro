@@ -21,3 +21,6 @@
 #-renamesourcefileattribute SourceFile
 # Compile-time annotations referenced by the transitive Tink dependency.
 -dontwarn com.google.errorprone.annotations.**
+
+# Preserve annotations and generic signatures used by Hilt and Android libraries.
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
