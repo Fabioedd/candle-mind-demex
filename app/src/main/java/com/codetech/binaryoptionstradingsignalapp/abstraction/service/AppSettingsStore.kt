@@ -8,6 +8,24 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimef
 class AppSettingsStore(context: Context) {
     private val app = context.applicationContext
     private val scripts = app.getSharedPreferences("demex_python_scripts", Context.MODE_PRIVATE)
+    init {
+        // Preserve a Python script previously pasted into the old editor, while never
+        // migrating Lua source into the new Python executor.
+        if (!scripts.contains("primary_script")) {
+            val legacy = app.getSharedPreferences("demex_lua_scripts", Context.MODE_PRIVATE)
+            val saved = legacy.getString("primary_script", "") ?: ""
+            val looksLikePython = saved.contains("def ") || saved.contains("class ") ||
+                saved.contains("import ") || saved.contains("from ")
+            val looksLikeLua = saved.contains("local DEMEX") ||
+                saved.contains("function DEMEX.") || saved.contains("local function ")
+            if (saved.isNotBlank() && looksLikePython && !looksLikeLua) {
+                scripts.edit()
+                    .putString("primary_script", saved)
+                    .putBoolean("primary_enabled", legacy.getBoolean("primary_enabled", false))
+                    .apply()
+            }
+        }
+    }
     private val secrets by lazy {
         val key = MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
         EncryptedSharedPreferences.create(
