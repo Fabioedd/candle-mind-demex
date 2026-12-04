@@ -1,6 +1,6 @@
 package com.codetech.binaryoptionstradingsignalapp.abstraction.data.model
 
-/** Valores que o próprio script Lua entrega ao painel. */
+/** Valores que o próprio script Python entrega ao painel. */
 data class StrategyPanelItem(
     val name: String,
     val value: String,
@@ -12,5 +12,5 @@ data class StrategyPanelData(
     val scriptNames: List<String>,
     val indicators: List<StrategyPanelItem>,
     val rules: List<String>,
-    val status: String = "Dados fornecidos pelo script Lua"
+    val status: String = "Dados fornecidos pelo script Python"
 )
