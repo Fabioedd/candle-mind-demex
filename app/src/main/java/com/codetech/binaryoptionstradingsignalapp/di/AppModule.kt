@@ -1,7 +1,6 @@
 package com.codetech.binaryoptionstradingsignalapp.di
 
 import android.content.Context
-import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PreSignalDetector
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
@@ -18,10 +17,6 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
-
-    @Provides
-    @Singleton
-    fun provideLuaStrategyEngine(): LuaStrategyEngine = LuaStrategyEngine()
 
     @Provides
     @Singleton
