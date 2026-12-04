@@ -36,6 +36,14 @@ jobs:
         run: |
           sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
+      - name: Set up Python 3.11 for Chaquopy
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Test Python strategy runtime
+        run: python -m unittest discover -s app/src/test/python -v
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
