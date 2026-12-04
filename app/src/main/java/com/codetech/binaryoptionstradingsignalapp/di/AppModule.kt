@@ -21,10 +21,6 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun providePythonStrategyEngine(@dagger.hilt.android.qualifiers.ApplicationContext context: Context): PythonStrategyEngine = PythonStrategyEngine(context)
-
-    @Provides
-    @Singleton
     fun provideAppSettingsStore(@dagger.hilt.android.qualifiers.ApplicationContext context: Context): AppSettingsStore = AppSettingsStore(context)
 
     @Provides
