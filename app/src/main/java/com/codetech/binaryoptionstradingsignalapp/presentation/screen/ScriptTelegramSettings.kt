@@ -61,7 +61,7 @@ fun ScriptTelegramSettings(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
                     label = { Text("Código Python (.py) — estratégia principal") },
                     supportingText = {
-                        Text("Obrigatório: def analyze(candles): return {'signal': 'CALL'/'PUT'/'NONE', 'reason': '...'}")
+                        Text("Obrigatório: def analyze(candles) ou def DEMEX_NOME(candles); retorne {'signal': 'CALL'/'PUT'/'NONE'}")
                     },
                     minLines = 10
                 )
