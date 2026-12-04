@@ -269,7 +269,7 @@ class TradingRepository @Inject constructor(
                 val job = launch(Dispatchers.Default) {
                     try {
                         val closedHistory = getCandles(pair).dropLast(1)
-                        if (closedHistory.size < 321) {
+                        if (closedHistory.size < 100) {
                             BullxDiagnostics.log("BACKTEST NÃO EXECUTADO: histórico insuficiente para ${pair.displayName}.")
                             return@launch
                         }
