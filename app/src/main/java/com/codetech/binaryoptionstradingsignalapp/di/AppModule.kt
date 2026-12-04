@@ -2,6 +2,7 @@ package com.codetech.binaryoptionstradingsignalapp.di
 
 import android.content.Context
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
+import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PreSignalDetector
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AlphaVantageService
@@ -42,9 +43,10 @@ object AppModule {
         apiService: AlphaVantageService,
         simulator: MarketDataSimulator,
         luaStrategyEngine: LuaStrategyEngine,
+        preSignalDetector: PreSignalDetector,
         backtestMemory: BacktestMemoryStore
     ): TradingRepository {
-        return TradingRepository(apiService, simulator, luaStrategyEngine, backtestMemory)
+        return TradingRepository(apiService, simulator, luaStrategyEngine, preSignalDetector, backtestMemory)
     }
 
     @Provides
