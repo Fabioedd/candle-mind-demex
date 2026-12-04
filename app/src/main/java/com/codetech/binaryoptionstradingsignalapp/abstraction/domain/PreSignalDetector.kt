@@ -25,15 +25,18 @@ class PreSignalDetector @Inject constructor(
     ): StrategyDecision? {
         if (script.isBlank() || candles.size < 3) return null
 
+        // A estratégia recebe no máximo os 210 candles mais recentes:
+        // até 209 fechados anteriores e o candle M5 em formação.
+        val analysisCandles = candles.takeLast(210)
         val actual = runCatching {
-            pythonStrategyEngine.analyze(script, candles, onRejected)
+            pythonStrategyEngine.analyze(script, analysisCandles, onRejected)
         }.getOrNull()
         if (actual != null) return actual
 
-        val current = candles.last()
+        val current = analysisCandles.last()
         if (!current.close.isFinite() || current.close <= 0.0) return null
 
-        val recentRanges = candles.takeLast(21).dropLast(1)
+        val recentRanges = analysisCandles.takeLast(21).dropLast(1)
             .map { it.totalRange }
             .filter { it.isFinite() && it > 0.0 }
         val averageRange = recentRanges.average().takeIf { it.isFinite() && it > 0.0 }
@@ -54,7 +57,7 @@ class PreSignalDetector @Inject constructor(
                 high = maxOf(current.high, current.open, simulatedClose),
                 low = minOf(current.low, current.open, simulatedClose)
             )
-            val simulatedCandles = candles.toMutableList().also {
+            val simulatedCandles = analysisCandles.toMutableList().also {
                 it[it.lastIndex] = simulatedCandle
             }
             val decision = runCatching {
