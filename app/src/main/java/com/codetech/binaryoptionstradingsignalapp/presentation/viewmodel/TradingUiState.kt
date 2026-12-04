@@ -314,7 +314,7 @@ class TradingViewModel @Inject constructor(
         email: String,
         password: String,
         rememberCredentials: Boolean = false,
-        timeframe: TradingTimeframe = TradingTimeframe.M5
+        requestedTimeframe: TradingTimeframe = TradingTimeframe.M5
     ) {
         val timeframe = TradingTimeframe.M5
         if (rememberCredentials) settingsStore.saveBullxCredentials(email, password)
