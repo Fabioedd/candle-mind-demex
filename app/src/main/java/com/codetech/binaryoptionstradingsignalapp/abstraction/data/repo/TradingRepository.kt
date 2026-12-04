@@ -293,7 +293,7 @@ class TradingRepository @Inject constructor(
                                 maximumSamples = 109,
                                 shouldContinue = {
                                     bullxConnected && activeBucket == currentBucket &&
-                                        currentBucket + intervalMs - System.currentTimeMillis() > 40_000L
+                                        currentBucket + intervalMs - System.currentTimeMillis() > 0L
                                 }
                             )
                         }
@@ -304,7 +304,7 @@ class TradingRepository @Inject constructor(
                             null
                         }
                         if (outcome.isSuccess && bullxConnected && activeBucket == currentBucket &&
-                            currentBucket + intervalMs - System.currentTimeMillis() > 40_000L
+                            currentBucket + intervalMs - System.currentTimeMillis() > 0L
                         ) {
                             synchronized(backtestCounterLock) {
                                 _completedBacktests.value = _completedBacktests.value + 1
@@ -316,7 +316,7 @@ class TradingRepository @Inject constructor(
                             }
                         }
                         if (result != null && result.trades > 0 && bullxConnected && activeBucket == currentBucket &&
-                            currentBucket + intervalMs - System.currentTimeMillis() > 40_000L
+                            currentBucket + intervalMs - System.currentTimeMillis() > 0L
                         ) {
                             val entry = BacktestMemoryStore.Entry(
                                 pairName = pair.name,
@@ -459,9 +459,8 @@ class TradingRepository @Inject constructor(
                     // Aos 40 segundos restantes, seleciona o maior backtest com pré-sinal ainda válido.
                     if (inDeliveryWindow && currentBucket != null && signalSentBucket != currentBucket) {
                         signalSentBucket = currentBucket
-                        backtestJobs.values.toList().forEach { it.cancel() }
-                        backtestJobs.clear()
-
+                        // Backtests remain alive through the 40-second selection point.
+                        // Stale jobs are cancelled only when the next M5 candle begins.
                         val rankedCandidates = candidates.entries.mapNotNull { (pair, decision) ->
                             if (pair !in availablePairs) return@mapNotNull null
                             val entry = completedBacktests[backtestKey(pair, decision.type)] ?: return@mapNotNull null
