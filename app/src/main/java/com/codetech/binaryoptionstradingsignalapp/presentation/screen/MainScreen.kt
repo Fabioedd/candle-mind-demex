@@ -31,6 +31,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -304,6 +306,51 @@ fun MainScreen(
                     backtestsCompleted = uiState.completedBacktests
                 )
 
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("COLETA HISTÓRICA OTC", fontWeight = FontWeight.Bold)
+                            Text(
+                                "${uiState.historicalCollectionProgress}%",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { uiState.historicalCollectionProgress / 100f },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 8.dp),
+                        )
+                        Text(
+                            "${uiState.historicalAssetsCollected}/${uiState.historicalAssetsTotal} ativos • 210 velas M5 fechadas por ativo",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            uiState.historicalCollectionStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(uiState.historicalExportText))
+                            },
+                            enabled = uiState.historicalCollectionReady && uiState.historicalExportText.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("COPIAR HISTÓRICO COMPLETO")
+                        }
+                    }
+                }
+
                 if (uiState.backtestRanking.isNotEmpty()) {
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -321,8 +368,13 @@ fun MainScreen(
                     }
                 }
 
-                if (uiState.currentSignal != null) {
-                    SignalAlertCard(signal = uiState.currentSignal!!)
+                if (uiState.activeSignals.isNotEmpty()) {
+                    // Cada sinal permanece visível em seu próprio cartão até a expiração.
+                    uiState.activeSignals.forEach { activeSignal ->
+                        key("${activeSignal.pair.name}-${activeSignal.type}-${activeSignal.entryTime}-${activeSignal.timestamp}") {
+                            SignalAlertCard(signal = activeSignal)
+                        }
+                    }
                 } else {
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),

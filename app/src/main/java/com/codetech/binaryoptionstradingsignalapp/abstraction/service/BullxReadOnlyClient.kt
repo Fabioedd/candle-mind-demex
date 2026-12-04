@@ -84,6 +84,18 @@ class BullxReadOnlyClient(
             val pair = normalized.take(6)
             return ISO_CURRENCIES.contains(pair.substring(0, 3)) && ISO_CURRENCIES.contains(pair.substring(3, 6))
         }
+
+        /** Keep the discovery lists strictly limited to OTC instruments. */
+        private fun isOtcAsset(code: String, rawName: String, item: JSONObject): Boolean {
+            val marketIdentity = listOf(
+                code,
+                rawName,
+                item.optString("type"),
+                item.optString("symbol"),
+                item.optString("ticker")
+            ).joinToString(" ").uppercase()
+            return marketIdentity.contains("OTC")
+        }
     }
 
     suspend fun connect(email: String, password: String) {
@@ -281,6 +293,8 @@ class BullxReadOnlyClient(
                 val item = actives.optJSONObject(key) ?: continue
                 val rawName = item.optString("name").ifBlank { key }
                 val code = rawName.substringAfter('.', rawName)
+                // Exclude every non-OTC instrument before classifying it as available/unavailable.
+                if (!isOtcAsset(code, rawName, item)) continue
                 val enabled = item.optBoolean("enabled", false)
                 val suspended = item.optBoolean("is_suspended", false)
                 val schedule = item.optJSONArray("schedule")
