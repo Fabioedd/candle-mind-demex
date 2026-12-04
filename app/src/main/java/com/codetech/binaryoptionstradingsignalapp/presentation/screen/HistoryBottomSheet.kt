@@ -171,6 +171,20 @@ fun HistorySignalCard(signal: TradingSignal) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    text = when (signal.isWin) {
+                        true -> "VITÓRIA"
+                        false -> "DERROTA"
+                        null -> "AGUARDANDO"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = when (signal.isWin) {
+                        true -> Color(0xFF2E7D32)
+                        false -> Color(0xFFC62828)
+                        null -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
             }
         }
     }
