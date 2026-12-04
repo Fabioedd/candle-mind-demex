@@ -1,33 +1,33 @@
 package com.codetech.binaryoptionstradingsignalapp.abstraction.domain
 
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
 import javax.inject.Inject
 import kotlin.math.abs
 
 /**
  * Native APK pre-signal recognition.
  *
- * The detector owns anticipation. Lua is used only as the strategy calculator:
- * it receives the real or simulated candles and returns CALL, PUT or NONE.
- * No Lua preview/pre-signal function is consulted.
- *
- * A candidate is accepted only when the configured strategy produces a
- * directional result within 20% of the recent average candle range.
- * This is a proximity estimate, not a guarantee of the future candle close.
+ * Python is only the strategy calculator. The APK owns anticipation:
+ * it tests the real candle and nearby hypothetical closes, then starts
+ * the historical backtest when a directional candidate is found.
  */
 class PreSignalDetector @Inject constructor(
-    private val luaStrategyEngine: LuaStrategyEngine
+    private val pythonStrategyEngine: PythonStrategyEngine
 ) {
     fun detect(
         script: String,
         candles: List<Candle>,
         onRejected: (String) -> Unit = {}
-    ): LuaDecision? {
+    ): StrategyDecision? {
         if (script.isBlank() || candles.size < 3) return null
 
-        val actual = runCatching {
-            luaStrategyEngine.analyze(script, candles, onRejected)
-        }.getOrNull()
+        val actual = try {
+            pythonStrategyEngine.analyze(script, candles, onRejected)
+        } catch (error: Exception) {
+            reportPythonError(error, onRejected)
+            return null
+        }
         if (actual != null) return actual
 
         val current = candles.last()
@@ -43,7 +43,7 @@ class PreSignalDetector @Inject constructor(
         val maxDistance = averageRange * 0.20
         if (!maxDistance.isFinite() || maxDistance <= 0.0) return null
 
-        val candidates = mutableListOf<Pair<Double, LuaDecision>>()
+        val candidates = mutableListOf<Pair<Double, StrategyDecision>>()
         for (step in -2..2) {
             if (step == 0) continue
             val simulatedClose = current.close + maxDistance * step / 2.0
@@ -57,9 +57,12 @@ class PreSignalDetector @Inject constructor(
             val simulatedCandles = candles.toMutableList().also {
                 it[it.lastIndex] = simulatedCandle
             }
-            val decision = runCatching {
-                luaStrategyEngine.analyze(script, simulatedCandles)
-            }.getOrNull() ?: continue
+            val decision = try {
+                pythonStrategyEngine.analyze(script, simulatedCandles)
+            } catch (error: Exception) {
+                reportPythonError(error, onRejected)
+                return null
+            } ?: continue
 
             candidates += abs(simulatedClose - current.close) to decision
         }
@@ -71,5 +74,12 @@ class PreSignalDetector @Inject constructor(
                 String.format(java.util.Locale.US, "%.1f%%", distancePercent) +
                 " da faixa média da vela. " + nearest.second.reason
         )
+    }
+
+    private fun reportPythonError(error: Exception, onRejected: (String) -> Unit) {
+        val message = "Falha na execução do script Python: " +
+            (error.message ?: error.javaClass.simpleName)
+        BullxDiagnostics.log(message)
+        onRejected(message)
     }
 }
