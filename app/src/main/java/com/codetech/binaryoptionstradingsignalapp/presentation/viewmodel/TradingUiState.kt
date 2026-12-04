@@ -149,22 +149,26 @@ class TradingViewModel @Inject constructor(
             _uiState.update { it.copy(error = "O script está ativo, mas o código Python está vazio.") }
             return
         }
-        if (state.primaryScriptEnabled) {
-            val validationError = repository.validateStrategy(state.primaryScript)
-            if (validationError != null) {
-                _uiState.update { it.copy(error = "Script Python inválido: $validationError") }
-                return
+        viewModelScope.launch {
+            if (state.primaryScriptEnabled) {
+                val validationError = withContext(Dispatchers.Default) {
+                    repository.validateStrategy(state.primaryScript)
+                }
+                if (validationError != null) {
+                    _uiState.update { it.copy(error = "Script Python inválido: $validationError") }
+                    return@launch
+                }
             }
-        }
-        settingsStore.saveScripts(state.primaryScript, state.primaryScriptEnabled, "", false)
-        settingsStore.saveTelegram(state.telegramToken, state.telegramChatId)
-        repository.configureStrategies(state.primaryScript, state.primaryScriptEnabled, "", false)
-        _uiState.update {
-            it.copy(
-                telegramStatus = if (state.telegramToken.isBlank() || state.telegramChatId.isBlank())
-                    "Telegram não configurado" else "Configurações salvas; token protegido neste aparelho",
-                error = null
-            )
+            settingsStore.saveScripts(state.primaryScript, state.primaryScriptEnabled, "", false)
+            settingsStore.saveTelegram(state.telegramToken, state.telegramChatId)
+            repository.configureStrategies(state.primaryScript, state.primaryScriptEnabled, "", false)
+            _uiState.update {
+                it.copy(
+                    telegramStatus = if (state.telegramToken.isBlank() || state.telegramChatId.isBlank())
+                        "Telegram não configurado" else "Configurações salvas; token protegido neste aparelho",
+                    error = null
+                )
+            }
         }
     }
 
