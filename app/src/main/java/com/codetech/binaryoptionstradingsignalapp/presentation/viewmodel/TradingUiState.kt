@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.PairStatus
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
+import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.BacktestRankingItem
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.repo.TradingRepository
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxReadOnlyClient
@@ -48,6 +49,7 @@ data class TradingUiState(
     val startedBacktests: Int = 0,
     val preSignalAssetsAnalyzed: Int = 0,
     val preSignalsFound: Int = 0,
+    val backtestRanking: List<BacktestRankingItem> = emptyList(),
     val bullxStatus: String = "Desconectado",
     val isBullxConnected: Boolean = false,
     val isConnecting: Boolean = false,
@@ -88,7 +90,8 @@ class TradingViewModel @Inject constructor(
     init {
         val primary = settingsStore.loadPrimaryScript()
         val primaryEnabled = settingsStore.isPrimaryEnabled()
-        val selectedTimeframe = settingsStore.loadTimeframe()
+        val selectedTimeframe = TradingTimeframe.M5
+        settingsStore.saveTimeframe(TradingTimeframe.M5)
         repository.configureTimeframe(selectedTimeframe)
         repository.configureStrategies(primary, primaryEnabled, "", false)
         viewModelScope.launch {
@@ -111,6 +114,11 @@ class TradingViewModel @Inject constructor(
                 _uiState.update { it.copy(preSignalsFound = count) }
             }
         }
+        viewModelScope.launch {
+            repository.backtestRanking.collect { ranking ->
+                _uiState.update { it.copy(backtestRanking = ranking) }
+            }
+        }
         _uiState.update { it.copy(
             primaryScript = primary,
             primaryScriptEnabled = primaryEnabled,
@@ -129,10 +137,9 @@ class TradingViewModel @Inject constructor(
     fun updateSecondaryScript(value: String) { _uiState.update { it.copy(secondaryScript = value) } }
     fun updateSecondaryEnabled(value: Boolean) { _uiState.update { it.copy(secondaryScriptEnabled = value) } }
     fun updateTimeframe(value: TradingTimeframe) {
-        if (_uiState.value.isBullxConnected || _uiState.value.isConnecting) return
-        settingsStore.saveTimeframe(value)
-        repository.configureTimeframe(value)
-        _uiState.update { it.copy(selectedTimeframe = value) }
+        settingsStore.saveTimeframe(TradingTimeframe.M5)
+        repository.configureTimeframe(TradingTimeframe.M5)
+        _uiState.update { it.copy(selectedTimeframe = TradingTimeframe.M5) }
     }
     fun updateTelegramToken(value: String) { _uiState.update { it.copy(telegramToken = value) } }
     fun updateTelegramChatId(value: String) { _uiState.update { it.copy(telegramChatId = value) } }
@@ -162,7 +169,7 @@ class TradingViewModel @Inject constructor(
             _uiState.update { it.copy(telegramStatus = "Testando envio...") }
             val result = telegramNotifier.send(
                 state.telegramToken, state.telegramChatId,
-                "Candle Mind DEMEX conectado ao Telegram. Alertas M5/M15 e resultados serão enviados aqui."
+                "DEMEX conectado ao Telegram. Sinais e resultados M5 serão enviados aqui."
             )
             _uiState.update {
                 it.copy(telegramStatus = result.fold(
@@ -181,19 +188,22 @@ class TradingViewModel @Inject constructor(
         if (state.telegramToken.isBlank() || state.telegramChatId.isBlank()) return
         val direction = if (signal.type == SignalType.BUY) "🟢 <b>COMPRA</b>" else "🔴 <b>VENDA</b>"
         val formatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
-        val entry = signal.entryTime.format(formatter)
-        val expiry = signal.entryTime.plusMinutes(signal.expiryMinutes.toLong()).format(formatter)
-        val backtestLine = signal.backtestAccuracy?.let {
-            "<b>Assertividade do backtest:</b> " +
-                String.format(java.util.Locale.US, "%.1f", it) + "% (" + signal.backtestTrades + " operações)"
-        } ?: "<b>Assertividade do backtest:</b> indisponível"
-        val message = "<b>📊 DEMEX • NOVO SINAL</b>\n\n" + direction +
+        val nowMillis = System.currentTimeMillis()
+        val entryMillis = signal.entryTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val secondsToEntry = ((entryMillis - nowMillis + 999L) / 1000L).coerceAtLeast(0L)
+        val entryCountdown = String.format(java.util.Locale.US, "%02d:%02d", secondsToEntry / 60L, secondsToEntry % 60L)
+        val expiry = signal.entryTime.plusMinutes(5).format(formatter)
+        val accuracy = signal.backtestAccuracy?.let { String.format(java.util.Locale.US, "%.1f%%", it) } ?: "—"
+        val message = "<b>DEMEX • SINAL M5</b>\n\n" + direction +
             "\n<b>Ativo:</b> " + telegramHtml(signal.pair.displayName) +
-            "\n<b>Timeframe:</b> " + signal.timeframe.label +
-            "\n<b>Expiração:</b> " + signal.expiryMinutes + " minutos" +
-            "\n<b>Entrada:</b> " + entry + " (até " + expiry + ")" +
-            "\n" + backtestLine +
-            "\n\n<i>" + telegramHtml(signal.reason) + "</i>"
+            "\n<b>Assertividade:</b> " + accuracy +
+            "\n<b>Operações no backtest:</b> " + signal.backtestTrades +
+            "\n🟢 <b>Vitórias:</b> " + signal.backtestWins +
+            "\n🔴 <b>Derrotas:</b> " + signal.backtestLosses +
+            "\n\n<b>Entrada em:</b> " + entryCountdown +
+            "\n<b>Horário da entrada:</b> " + signal.entryTime.format(formatter) +
+            "\n<b>Expiração M5:</b> 05:00" +
+            "\n<b>Encerramento previsto:</b> " + expiry
         viewModelScope.launch {
             telegramNotifier.send(state.telegramToken, state.telegramChatId, message).onFailure { error ->
                 _uiState.update { current -> current.copy(telegramStatus = "Falha ao enviar sinal: " + (error.message ?: "erro")) }
@@ -304,8 +314,9 @@ class TradingViewModel @Inject constructor(
         email: String,
         password: String,
         rememberCredentials: Boolean = false,
-        timeframe: TradingTimeframe = _uiState.value.selectedTimeframe
+        timeframe: TradingTimeframe = TradingTimeframe.M5
     ) {
+        val timeframe = TradingTimeframe.M5
         if (rememberCredentials) settingsStore.saveBullxCredentials(email, password)
         else settingsStore.clearBullxCredentials()
         savedBullxEmail = email.trim()
