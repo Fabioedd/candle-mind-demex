@@ -203,7 +203,7 @@ class LuaStrategyEngine {
         if (!maxDistance.isFinite() || maxDistance <= 0.0) return null
 
         val candidates = mutableListOf<Pair<Double, LuaDecision>>()
-        for (step in -4..4) {
+        for (step in -2..2) {
             if (step == 0) continue
             val simulatedClose = current.close + maxDistance * step / 4.0
             if (!simulatedClose.isFinite() || simulatedClose <= 0.0) continue
