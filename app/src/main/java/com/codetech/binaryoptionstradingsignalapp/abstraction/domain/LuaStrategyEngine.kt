@@ -217,7 +217,7 @@ class LuaStrategyEngine {
                 it[it.lastIndex] = simulatedCandle
             }
             val decision = runCatching {
-                execute(script, simulatedCandles, onRejected = {}, preferPreview = true).decision
+                execute(script, simulatedCandles, onRejected = {}, preferPreview = false).decision
             }.getOrNull() ?: continue
 
             if (decision.type != SignalType.NONE) {
