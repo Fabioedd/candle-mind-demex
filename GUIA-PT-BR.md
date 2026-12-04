@@ -5,6 +5,10 @@ Este pacote é uma preparação do projeto OTC Signal Engine, com nome de aplica
 ## Importante sobre os sinais
 O projeto inicia usando **simulador de mercado offline**. Os candles e sinais gerados não são cotações reais da Bullex/OTC. O código também possui integração opcional Alpha Vantage para dados forex de mercado regular, mas não há integração comprovada com a Bullex. Não use os sinais simulados para operar dinheiro real.
 
+## Scripts de estratégia Python
+
+O APK executa scripts Python por meio do runtime embarcado Chaquopy. O script fornece `analyze(candles)` (ou `DEMEX.analyze(candles)` / uma função única `DEMEX_NOME(candles)`). O APK continua responsável pelo pré-sinal, backtest, classificação e Telegram. Consulte `docs/PYTHON_PANEL_CONTRACT.md` para o contrato completo.
+
 ## Como gerar o APK pelo GitHub, usando o celular
 1. Extraia este ZIP.
 2. Crie um repositório no GitHub e envie os arquivos e pastas extraídos para ele (não envie a pasta ZIP dentro do repositório).
