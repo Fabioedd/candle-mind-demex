@@ -87,6 +87,8 @@ class TradingViewModel @Inject constructor(
     private val statsPrefs = appContext.getSharedPreferences("simulated_signal_stats", Context.MODE_PRIVATE)
     private val trackedSignals = mutableSetOf<String>()
     private val resultJobs = mutableMapOf<String, Job>()
+    // Results from signals created before a manual reconnect must not affect the new scoreboard.
+    private var scoreboardSessionId: Long = 0L
 
     init {
         val primary = settingsStore.loadPrimaryScript()
@@ -216,6 +218,7 @@ class TradingViewModel @Inject constructor(
     private fun trackSignalResult(signal: TradingSignal) {
         val key = "${signal.pair.name}-${signal.type}-${signal.entryTime}"
         if (!trackedSignals.add(key)) return
+        val signalSessionId = scoreboardSessionId
         _uiState.update { it.copy(pendingResults = it.pendingResults + 1) }
 
         val job = viewModelScope.launch {
@@ -265,14 +268,16 @@ class TradingViewModel @Inject constructor(
                     SignalType.NONE -> false
                 }
 
-                if (isWin) {
-                    val total = statsPrefs.getInt("wins", 0) + 1
-                    statsPrefs.edit().putInt("wins", total).apply()
-                    _uiState.update { it.copy(wins = total) }
-                } else {
-                    val total = statsPrefs.getInt("losses", 0) + 1
-                    statsPrefs.edit().putInt("losses", total).apply()
-                    _uiState.update { it.copy(losses = total) }
+                if (signalSessionId == scoreboardSessionId) {
+                    if (isWin) {
+                        val total = statsPrefs.getInt("wins", 0) + 1
+                        statsPrefs.edit().putInt("wins", total).apply()
+                        _uiState.update { it.copy(wins = total) }
+                    } else {
+                        val total = statsPrefs.getInt("losses", 0) + 1
+                        statsPrefs.edit().putInt("losses", total).apply()
+                        _uiState.update { it.copy(losses = total) }
+                    }
                 }
                 repository.completePendingSignal(signal)
                 val currentWins = statsPrefs.getInt("wins", 0)
@@ -534,23 +539,16 @@ class TradingViewModel @Inject constructor(
     }
 
     private fun resetAnalysisSession() {
-        resultJobs.values.forEach { it.cancel() }
-        resultJobs.clear()
-        trackedSignals.clear()
-        repository.resetSessionSignals()
+        // Reset only the scoreboard. Live signal cards and their expiry jobs survive reconnects.
+        scoreboardSessionId += 1L
         statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).apply()
         _uiState.update { it.copy(
-            currentSignal = null,
-            previousSignal = null,
-            activeSignals = emptyList(),
-            signalHistory = emptyList(),
             wins = 0,
             losses = 0,
-            pendingResults = 0,
             pairStatuses = emptyMap(),
             error = null
         ) }
-        BullxDiagnostics.log("NOVA SESSÃO DE ANÁLISE: placar e cartões ativos zerados; candles e scripts preservados.")
+        BullxDiagnostics.log("NOVA SESSÃO: placar zerado; sinais ativos continuam até a própria expiração.")
     }
 
     // Stop monitoring all pairs
