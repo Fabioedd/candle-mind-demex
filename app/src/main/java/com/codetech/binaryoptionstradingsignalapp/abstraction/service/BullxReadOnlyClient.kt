@@ -75,9 +75,11 @@ class BullxReadOnlyClient(
     private val subscribedAssetIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
     companion object {
-        private const val MAX_AVAILABLE_ASSETS = 80
+        private const val MAX_AVAILABLE_ASSETS = 60
         private const val HISTORY_CANDLES = 250
         private val ISO_CURRENCIES = setOf("USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "CNY", "HKD", "SGD", "SEK", "NOK", "DKK", "MXN", "ZAR", "TRY", "PLN", "CZK", "HUF", "ILS", "THB", "MYR", "IDR", "PHP")
+        private fun isOtcAsset(code: String): Boolean = code.uppercase().contains("OTC")
+
         private fun isCurrencyPair(code: String): Boolean {
             val normalized = code.uppercase().filter { it.isLetter() }.removeSuffix("OTC")
             if (normalized.length < 6) return false
@@ -313,9 +315,10 @@ class BullxReadOnlyClient(
                 }
             }
         }
-        // O limite de 80 vale somente para ativos disponíveis. Os indisponíveis
-        // são separados à parte e não consomem vagas nem impedem a carga dos abertos.
+        // O DEMEX processa somente OTC disponíveis, com limite de 60 ativos.
+        // Ativos não-OTC e indisponíveis não entram na fila de análise.
         val selectedOpen = open.values
+            .filter { isOtcAsset(it.code) }
             .distinctBy { it.activeId }
             .sortedWith(
                 compareByDescending<MarketAsset> { isCurrencyPair(it.code) }
@@ -335,7 +338,7 @@ class BullxReadOnlyClient(
         // Subscribe only to the capped list of open assets. The ID guard
         // prevents catalog refreshes from requesting the same history repeatedly.
         discoveredOpenAssets.forEach(::subscribeAsset)
-        BullxDiagnostics.log("Assinaturas de candles ${timeframe.label} enviadas somente para ${discoveredOpenAssets.size} ativos disponíveis; ${discoveredClosedAssets.size} indisponíveis; limite total=$MAX_AVAILABLE_ASSETS; timeframe=${timeframe.label}.")
+        BullxDiagnostics.log("Assinaturas de candles ${timeframe.label} enviadas somente para ${discoveredOpenAssets.size} ativos disponíveis; ${discoveredClosedAssets.size} indisponíveis; limite OTC=$MAX_AVAILABLE_ASSETS; timeframe=${timeframe.label}.")
         if (open.isEmpty()) BullxDiagnostics.log("Nenhum ativo Digital está aberto neste momento.")
     }
 

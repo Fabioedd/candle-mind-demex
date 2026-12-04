@@ -15,7 +15,6 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxReadO
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.MonitoringForegroundService
-import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimeframe
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -147,18 +146,29 @@ class TradingViewModel @Inject constructor(
     fun saveSettings() {
         val state = _uiState.value
         if (state.primaryScriptEnabled && state.primaryScript.isBlank()) {
-            _uiState.update { it.copy(error = "O script está ativo, mas o código Lua está vazio.") }
+            _uiState.update { it.copy(error = "O script está ativo, mas o código Python está vazio.") }
             return
         }
-        settingsStore.saveScripts(state.primaryScript, state.primaryScriptEnabled, "", false)
-        settingsStore.saveTelegram(state.telegramToken, state.telegramChatId)
-        repository.configureStrategies(state.primaryScript, state.primaryScriptEnabled, "", false)
-        _uiState.update {
-            it.copy(
-                telegramStatus = if (state.telegramToken.isBlank() || state.telegramChatId.isBlank())
-                    "Telegram não configurado" else "Configurações salvas; token protegido neste aparelho",
-                error = null
-            )
+        viewModelScope.launch {
+            if (state.primaryScriptEnabled) {
+                val validationError = withContext(Dispatchers.Default) {
+                    repository.validateStrategy(state.primaryScript)
+                }
+                if (validationError != null) {
+                    _uiState.update { it.copy(error = "Script Python inválido: $validationError") }
+                    return@launch
+                }
+            }
+            settingsStore.saveScripts(state.primaryScript, state.primaryScriptEnabled, "", false)
+            settingsStore.saveTelegram(state.telegramToken, state.telegramChatId)
+            repository.configureStrategies(state.primaryScript, state.primaryScriptEnabled, "", false)
+            _uiState.update {
+                it.copy(
+                    telegramStatus = if (state.telegramToken.isBlank() || state.telegramChatId.isBlank())
+                        "Telegram não configurado" else "Configurações salvas; token protegido neste aparelho",
+                    error = null
+                )
+            }
         }
     }
 
@@ -492,7 +502,7 @@ class TradingViewModel @Inject constructor(
                             repository.initializePair(pair)
                             BullxDiagnostics.log("Ativo disponível e adicionado à análise ${_uiState.value.selectedTimeframe.label}: ${pair.displayName}.")
                         }
-                        // Atualiza os valores do painel Lua durante o monitoramento.
+                        // Atualiza os valores do painel Python durante o monitoramento.
                         currentOpen.forEach { pair -> updatePairStatus(pair, true) }
                         _uiState.update { state ->
                             val statuses = state.pairStatuses.toMutableMap()

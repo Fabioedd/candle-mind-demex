@@ -24,3 +24,11 @@ Com Android Studio e SDK Android instalados, execute na raiz do projeto:
 APK gerado em `app/build/outputs/apk/debug/app-debug.apk`.
 
 Este pacote ainda não foi compilado nem testado em dispositivo: o ambiente de preparação não possui Android SDK configurado.
+
+## Scripts de estratégia — somente Python
+
+O APK agora executa scripts **Python 3.11** embarcados no próprio aplicativo pelo Chaquopy. O editor aceita código Python; scripts Lua não são mais executados.
+
+A estratégia pode declarar `def analyze(candles):`, `DEMEX.analyze(candles)` ou uma função nomeada como `def DEMEX_GO_2024(candles):`. Ela retorna um dicionário com `signal` igual a `CALL`, `PUT` ou `NONE`. Cada candle contém `open`, `high`, `low`, `close`, `timestamp` e `volume`.
+
+O APK continua cuidando do pré-sinal nativo, monitoramento M5, backtest, classificação dos ativos e Telegram. Consulte [o contrato do script Python](docs/PYTHON_PANEL_CONTRACT.md) para ver o formato completo e um exemplo do painel técnico.

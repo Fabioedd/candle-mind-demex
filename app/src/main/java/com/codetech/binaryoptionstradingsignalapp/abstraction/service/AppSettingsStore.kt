@@ -3,12 +3,29 @@ package com.codetech.binaryoptionstradingsignalapp.abstraction.service
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimeframe
 
 class AppSettingsStore(context: Context) {
     private val app = context.applicationContext
-    private val scripts = app.getSharedPreferences("demex_lua_scripts", Context.MODE_PRIVATE)
+    private val scripts = app.getSharedPreferences("demex_python_scripts", Context.MODE_PRIVATE)
+    init {
+        // Carry forward a Python script pasted into the previous editor, but never
+        // send Lua source to the Python interpreter.
+        if (!scripts.contains("primary_script")) {
+            val legacy = app.getSharedPreferences("demex_lua_scripts", Context.MODE_PRIVATE)
+            val saved = legacy.getString("primary_script", "") ?: ""
+            val looksPython = saved.contains("def ") || saved.contains("class ") ||
+                saved.contains("import ") || saved.contains("from ")
+            val looksLua = saved.contains("local DEMEX") ||
+                saved.contains("function DEMEX.") || saved.contains("local function ")
+            if (saved.isNotBlank() && looksPython && !looksLua) {
+                scripts.edit()
+                    .putString("primary_script", saved)
+                    .putBoolean("primary_enabled", legacy.getBoolean("primary_enabled", false))
+                    .apply()
+            }
+        }
+    }
     private val secrets by lazy {
         val key = MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
         EncryptedSharedPreferences.create(
@@ -17,18 +34,7 @@ class AppSettingsStore(context: Context) {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
     }
-    fun loadPrimaryScript(): String {
-        val saved = scripts.getString("primary_script", "") ?: ""
-        // Remove somente a antiga estratégia padrão conhecida, sem apagar scripts personalizados.
-        val isLegacyDefault = saved.contains("EMA50/200 alinhadas") &&
-            saved.contains("local function adx(c,p)") &&
-            saved.contains("local function good(c)")
-        if (isLegacyDefault) {
-            scripts.edit().remove("primary_script").putBoolean("primary_enabled", false).apply()
-            return ""
-        }
-        return saved
-    }
+    fun loadPrimaryScript(): String = scripts.getString("primary_script", "") ?: ""
     fun loadSecondaryScript(): String = scripts.getString("secondary_script", "") ?: ""
     fun isPrimaryEnabled(): Boolean = scripts.getBoolean("primary_enabled", false)
     fun isSecondaryEnabled(): Boolean = scripts.getBoolean("secondary_enabled", false)
