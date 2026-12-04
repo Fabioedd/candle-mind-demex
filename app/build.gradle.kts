@@ -4,10 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     id("kotlin-kapt")
     id("dagger.hilt.android.plugin")
+    id("com.chaquo.python")
 }
-
-// Apply Chaquopy from the buildscript classpath to avoid plugin-marker resolution.
-apply(plugin = "com.chaquo.python")
 
 android {
     namespace = "com.codetech.binaryoptionstradingsignalapp"
