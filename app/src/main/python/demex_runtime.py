@@ -34,7 +34,7 @@ _SAFE_BUILTINS = {
     "range": range, "reversed": reversed, "round": round, "set": set,
     "sorted": sorted, "str": str, "sum": sum, "tuple": tuple, "zip": zip,
     "Exception": Exception, "ValueError": ValueError, "TypeError": TypeError,
-    "RuntimeError": RuntimeError, "print": print, "__import__": _safe_import,
+    "RuntimeError": RuntimeError, "print": print, "isinstance": isinstance, "callable": callable,\n    "iter": iter, "next": next, "divmod": divmod, "pow": pow, "format": format,\n    "__import__": _safe_import,
     "object": object, "property": property, "staticmethod": staticmethod,
     "classmethod": classmethod, "super": super,
 }
