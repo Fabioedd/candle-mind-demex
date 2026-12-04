@@ -39,6 +39,7 @@ data class TradingUiState(
     val pairStatuses: Map<CurrencyPair, PairStatus> = emptyMap(),
     val currentSignal: TradingSignal? = null,
     val previousSignal: TradingSignal? = null,
+    val visibleSignals: List<TradingSignal> = emptyList(),
     val signalHistory: List<TradingSignal> = emptyList(),
     val isMonitoring: Boolean = false,
     val error: String? = null,
@@ -86,6 +87,7 @@ class TradingViewModel @Inject constructor(
     private val statsPrefs = appContext.getSharedPreferences("simulated_signal_stats", Context.MODE_PRIVATE)
     private val trackedSignals = mutableSetOf<String>()
     private val resultJobs = mutableMapOf<String, Job>()
+    private val signalVisibilityJobs = mutableMapOf<String, Job>()
 
     init {
         val primary = settingsStore.loadPrimaryScript()
@@ -543,19 +545,23 @@ class TradingViewModel @Inject constructor(
     private fun resetAnalysisSession() {
         resultJobs.values.forEach { it.cancel() }
         resultJobs.clear()
+        signalVisibilityJobs.values.forEach { it.cancel() }
+        signalVisibilityJobs.clear()
         trackedSignals.clear()
+        statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).apply()
         repository.resetSessionSignals()
         _uiState.update { it.copy(
             currentSignal = null,
             previousSignal = null,
+            visibleSignals = emptyList(),
             signalHistory = emptyList(),
-            wins = statsPrefs.getInt("wins", 0),
-            losses = statsPrefs.getInt("losses", 0),
+            wins = 0,
+            losses = 0,
             pendingResults = 0,
             pairStatuses = emptyMap(),
             error = null
         ) }
-        BullxDiagnostics.log("NOVA SESSÃO DE ANÁLISE: histórico de sinais reiniciado; placar acumulado preservado; candles e scripts preservados.")
+        BullxDiagnostics.log("NOVA SESSÃO DE ANÁLISE: placar WIN/LOSS zerado; sinais visíveis e histórico da sessão reiniciados; candles e scripts preservados.")
     }
 
     // Stop monitoring all pairs
@@ -604,13 +610,27 @@ class TradingViewModel @Inject constructor(
                 state.copy(
                     pairStatuses = newStatuses,
                     previousSignal = state.currentSignal ?: state.previousSignal,
-                    currentSignal = signal
+                    currentSignal = signal,
+                    visibleSignals = (state.visibleSignals.filterNot { existing ->
+                        "${existing.pair.name}-${existing.type}-${existing.entryTime}" == "${signal.pair.name}-${signal.type}-${signal.entryTime}"
+                    } + signal)
                 )
             } else {
                 state.copy(pairStatuses = newStatuses)
             }
         }
         if (validSignal) {
+            val visibilityKey = "${signal.pair.name}-${signal.type}-${signal.entryTime}"
+            signalVisibilityJobs.remove(visibilityKey)?.cancel()
+            signalVisibilityJobs[visibilityKey] = viewModelScope.launch {
+                delay(120_000L)
+                _uiState.update { state ->
+                    state.copy(visibleSignals = state.visibleSignals.filterNot { visible ->
+                        "${visible.pair.name}-${visible.type}-${visible.entryTime}" == visibilityKey
+                    })
+                }
+                signalVisibilityJobs.remove(visibilityKey)
+            }
             sendTelegramSignal(signal)
             trackSignalResult(signal)
         }
