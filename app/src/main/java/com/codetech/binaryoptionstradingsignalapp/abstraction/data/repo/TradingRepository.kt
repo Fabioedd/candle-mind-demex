@@ -224,7 +224,7 @@ class TradingRepository @Inject constructor(
     fun getCandles(pair: CurrencyPair): List<Candle> = synchronized(candleHistory) { candleHistory[pair]?.toList() ?: emptyList() }
 
     /**
-     * DEMEX pre-signal-first cycle for M5 and M15:
+     * DEMEX pre-signal-first cycle exclusivo para M5:
      * Scan for pre-signals from 90 seconds down to 60 seconds remaining, freeze the list,
      * then start one directional backtest for every frozen candidate. At 30 seconds to close,
      * rank usable completed tests and revalidate each candidate in rank order.
@@ -237,7 +237,6 @@ class TradingRepository @Inject constructor(
             synchronized(dirtyPairs) { dirtyPairs.addAll(openPairs) }
             var lastCatalogRefresh = 0L
             var activeBucket: Long? = null
-            var backtestsStartedBucket: Long? = null
             var signalSentBucket: Long? = null
             var cacheFlushBucket: Long? = null
             val candidateFingerprints = mutableMapOf<CurrencyPair, String>()
@@ -296,7 +295,7 @@ class TradingRepository @Inject constructor(
                             null
                         }
                         if (outcome.isSuccess && bullxConnected && activeBucket == currentBucket &&
-                            currentBucket + intervalMs - System.currentTimeMillis() > 30_000L
+                            currentBucket + intervalMs - System.currentTimeMillis() > 40_000L
                         ) {
                             synchronized(backtestCounterLock) {
                                 _completedBacktests.value = _completedBacktests.value + 1
@@ -383,7 +382,6 @@ class TradingRepository @Inject constructor(
                         backtestJobs.values.toList().forEach { it.cancel() }
                         backtestJobs.clear()
                         activeBucket = currentBucket
-                        backtestsStartedBucket = null
                         _completedBacktests.value = 0
                         _startedBacktests.value = 0
                         _preSignalAssetsAnalyzed.value = 0
@@ -403,7 +401,7 @@ class TradingRepository @Inject constructor(
 
                     // Scan all available assets in the configured window.
                     // Each pre-signal starts its own backtest immediately.
-                    // M15 keeps scanning and backtesting until 30 seconds remain; M5 stops at 60 seconds.
+                    // A busca M5 permanece ativa até restarem 40 segundos para o fechamento.
                     if (inScanWindow && currentBucket != null) {
                         val scanPairs = (changedPairs + availablePairs).distinct()
                         for (pair in scanPairs) {
