@@ -13,6 +13,7 @@ import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.min
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
 
 data class StrategyDecision(
     val type: SignalType,
@@ -172,9 +173,15 @@ class PythonStrategyEngine @Inject constructor(
         var losses = 0
         for (index in firstIndex until ordered.lastIndex) {
             if (!shouldContinue()) return null
-            val decision = runCatching {
+            val decision = try {
                 analyze(script, ordered.subList(0, index + 1))
-            }.getOrNull() ?: continue
+            } catch (error: Exception) {
+                BullxDiagnostics.log(
+                    "ERRO EXECUTANDO SCRIPT PYTHON NO BACKTEST: " +
+                        (error.message ?: error.javaClass.simpleName)
+                )
+                return null
+            } ?: continue
             if (decision.type != targetType) continue
             val expiry = ordered[index + 1]
             val isWin = when (targetType) {
