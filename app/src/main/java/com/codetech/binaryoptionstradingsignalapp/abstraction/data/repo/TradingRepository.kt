@@ -307,7 +307,7 @@ class TradingRepository @Inject constructor(
                             }
                         }
                         if (result != null && result.trades > 0 && bullxConnected && activeBucket == currentBucket &&
-                            currentBucket + intervalMs - System.currentTimeMillis() > 30_000L
+                            currentBucket + intervalMs - System.currentTimeMillis() > 40_000L
                         ) {
                             val entry = BacktestMemoryStore.Entry(
                                 pairName = pair.name,
