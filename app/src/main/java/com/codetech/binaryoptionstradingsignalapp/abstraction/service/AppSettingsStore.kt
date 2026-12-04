@@ -3,12 +3,11 @@ package com.codetech.binaryoptionstradingsignalapp.abstraction.service
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
-import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimeframe
 
 class AppSettingsStore(context: Context) {
     private val app = context.applicationContext
-    private val scripts = app.getSharedPreferences("demex_lua_scripts", Context.MODE_PRIVATE)
+    private val scripts = app.getSharedPreferences("demex_python_scripts", Context.MODE_PRIVATE)
     private val secrets by lazy {
         val key = MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
         EncryptedSharedPreferences.create(
