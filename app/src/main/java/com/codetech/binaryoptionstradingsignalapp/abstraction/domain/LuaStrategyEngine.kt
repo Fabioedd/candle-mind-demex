@@ -200,13 +200,32 @@ class LuaStrategyEngine {
             ?: current.totalRange.takeIf { it.isFinite() && it > 0.0 }
             ?: return null
 
-        val maxDistance = averageRange * 0.20
-        if (!maxDistance.isFinite() || maxDistance <= 0.0) return null
+        // Estimate the likely direction from the forming candle and the latest
+        // close-to-close movement. Then test a fan of plausible future closes by
+        // running the ORIGINAL Lua strategy unchanged against each scenario.
+        // This remains strategy-agnostic: the engine forecasts price paths, while
+        // the loaded script alone decides whether each path produces CALL or PUT.
+        val previousClose = candles.dropLast(1).lastOrNull()?.close ?: current.open
+        val shortMomentum = current.close - previousClose
+        val candleMomentum = current.close - current.open
+        val momentumBias = ((shortMomentum * 0.6) + (candleMomentum * 0.4))
+            .coerceIn(-averageRange * 0.8, averageRange * 0.8)
+
+        val scenarioOffsets = linkedSetOf<Double>()
+        scenarioOffsets += 0.0
+        for (scale in listOf(0.15, 0.30, 0.50, 0.75, 1.0, 1.25)) {
+            scenarioOffsets += momentumBias + averageRange * scale
+            scenarioOffsets += momentumBias - averageRange * scale
+        }
+        // Include pure momentum continuation and a mild pullback even when
+        // momentumBias is close to zero.
+        scenarioOffsets += momentumBias
+        scenarioOffsets += momentumBias * 0.5
 
         val candidates = mutableListOf<Pair<Double, LuaDecision>>()
-        for (step in -2..2) {
-            if (step == 0) continue
-            val simulatedClose = current.close + maxDistance * step / 2.0
+        for (offset in scenarioOffsets) {
+            if (!offset.isFinite()) continue
+            val simulatedClose = current.close + offset
             if (!simulatedClose.isFinite() || simulatedClose <= 0.0) continue
 
             val simulatedCandle = current.copy(
@@ -222,16 +241,17 @@ class LuaStrategyEngine {
             }.getOrNull() ?: continue
 
             if (decision.type != SignalType.NONE) {
-                candidates += abs(simulatedClose - current.close) to decision
+                candidates += abs(offset) to decision
             }
         }
 
         val nearest = candidates.minByOrNull { it.first } ?: return null
         val distancePercent = nearest.first / averageRange * 100.0
         return nearest.second.copy(
-            reason = "Pré-sinal antecipado: o gatilho e os filtros do próprio script ficam alcançáveis a " +
+            reason = "Pré-sinal antecipado (previsão): a projeção da vela ainda aberta aproxima o preço do gatilho " +
+                "e os filtros do próprio script aceitam esse cenário (" +
                 String.format(java.util.Locale.US, "%.1f%%", distancePercent) +
-                " da faixa média da vela. " + nearest.second.reason
+                " da faixa média). " + nearest.second.reason
         )
     }
 
