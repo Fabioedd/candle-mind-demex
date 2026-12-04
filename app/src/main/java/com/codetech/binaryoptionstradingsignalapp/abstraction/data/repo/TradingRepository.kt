@@ -6,6 +6,7 @@ import androidx.annotation.RequiresApi
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
+import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PreSignalDetector
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.MarketCondition
 import java.time.LocalDateTime
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
@@ -39,6 +40,7 @@ class TradingRepository @Inject constructor(
     private val apiService: AlphaVantageService,
     private val simulator: MarketDataSimulator,
     private val luaStrategyEngine: LuaStrategyEngine,
+    private val preSignalDetector: PreSignalDetector,
     private val backtestMemory: BacktestMemoryStore
 ) {
     private val candleHistory = mutableMapOf<CurrencyPair, MutableList<Candle>>()
@@ -427,7 +429,7 @@ class TradingRepository @Inject constructor(
                             }
 
                             val decision = withContext(Dispatchers.Default) {
-                                runCatching { luaStrategyEngine.anticipate(scriptSnapshot, history) }.getOrNull()
+                                runCatching { preSignalDetector.detect(scriptSnapshot, history) }.getOrNull()
                             }
                             if (decision == null) {
                                 candidates.remove(pair)
@@ -470,7 +472,7 @@ class TradingRepository @Inject constructor(
                             val candle = history.lastOrNull() ?: continue
                             if ((candle.timestamp / intervalMs) * intervalMs != currentBucket) continue
                             val freshDecision = withContext(Dispatchers.Default) {
-                                runCatching { luaStrategyEngine.anticipate(scriptSnapshot, history) }.getOrNull()
+                                runCatching { preSignalDetector.detect(scriptSnapshot, history) }.getOrNull()
                             }
                             if (freshDecision == null || freshDecision.type != originalDecision.type) {
                                 BullxDiagnostics.log(
