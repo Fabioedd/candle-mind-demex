@@ -4,6 +4,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.StrategyPanelData
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.StrategyPanelItem
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
+import kotlin.math.abs
 import org.luaj.vm2.Globals
 import org.luaj.vm2.LuaTable
 import org.luaj.vm2.LuaValue
