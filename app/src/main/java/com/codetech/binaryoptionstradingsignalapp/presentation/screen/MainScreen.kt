@@ -321,8 +321,11 @@ fun MainScreen(
                     }
                 }
 
-                if (uiState.currentSignal != null) {
-                    SignalAlertCard(signal = uiState.currentSignal!!)
+                if (uiState.activeSignals.isNotEmpty()) {
+                    // Cada sinal permanece visível em seu próprio cartão até a expiração.
+                    uiState.activeSignals.forEach { activeSignal ->
+                        SignalAlertCard(signal = activeSignal)
+                    }
                 } else {
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
