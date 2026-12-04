@@ -248,7 +248,7 @@ class LuaStrategyEngine {
         val nearest = candidates.minByOrNull { it.first } ?: return null
         val distancePercent = nearest.first / averageRange * 100.0
         return nearest.second.copy(
-            reason = "Pré-sinal previsto: a projeção da vela ainda aberta aproxima o preço do gatilho " +
+            reason = "Pré-sinal antecipado (previsão): a projeção da vela ainda aberta aproxima o preço do gatilho " +
                 "e os filtros do próprio script aceitam esse cenário (" +
                 String.format(java.util.Locale.US, "%.1f%%", distancePercent) +
                 " da faixa média). " + nearest.second.reason
