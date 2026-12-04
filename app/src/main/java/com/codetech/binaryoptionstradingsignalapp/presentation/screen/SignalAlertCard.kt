@@ -39,7 +39,7 @@ fun SignalAlertCard(signal: TradingSignal) {
         }
     }
     val entryMillis = signal.entryTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    val expiryMillis = entryMillis + 5L * 60_000L
+    val expiryMillis = entryMillis + signal.expiryMinutes * 60_000L
     val secondsToEntry = ((entryMillis - nowMillis + 999L) / 1000L).coerceAtLeast(0L)
     val secondsToExpiry = ((expiryMillis - nowMillis + 999L) / 1000L).coerceAtLeast(0L)
     fun timer(seconds: Long) = String.format(Locale.US, "%02d:%02d", seconds / 60L, seconds % 60L)
