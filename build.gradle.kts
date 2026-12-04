@@ -1,6 +1,7 @@
 buildscript {
     repositories {
         google()
+        maven { url = uri("https://chaquo.com/maven") }
         mavenCentral()
     }
     dependencies {
