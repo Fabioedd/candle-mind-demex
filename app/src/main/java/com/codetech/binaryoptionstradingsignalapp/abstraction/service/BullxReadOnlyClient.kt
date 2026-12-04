@@ -335,7 +335,7 @@ class BullxReadOnlyClient(
         // Subscribe only to the capped list of open assets. The ID guard
         // prevents catalog refreshes from requesting the same history repeatedly.
         discoveredOpenAssets.forEach(::subscribeAsset)
-        BullxDiagnostics.log("Assinaturas de candles ${timeframe.label} enviadas somente para ${discoveredOpenAssets.size} ativos disponíveis; ${discoveredClosedAssets.size} indisponíveis; limite total=$MAX_ASSETS; timeframe=${timeframe.label}.")
+        BullxDiagnostics.log("Assinaturas de candles ${timeframe.label} enviadas somente para ${discoveredOpenAssets.size} ativos disponíveis; ${discoveredClosedAssets.size} indisponíveis; limite total=$MAX_AVAILABLE_ASSETS; timeframe=${timeframe.label}.")
         if (open.isEmpty()) BullxDiagnostics.log("Nenhum ativo Digital está aberto neste momento.")
     }
 
