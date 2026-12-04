@@ -1,6 +1,6 @@
 # Contrato de estratégia Python do DEMEX
 
-O APK executa estratégias Python 3.11 embarcadas com Chaquopy. O código do usuário deve declarar uma função `analyze(candles)` que retorne um dicionário.
+O APK executa estratégias Python 3.11 embarcadas com Chaquopy. O código do usuário pode declarar `analyze(candles)`, `DEMEX.analyze(candles)` ou uma única função nomeada `DEMEX_NOME(candles)` (por exemplo, `DEMEX_GO_2024(candles)`). A função retorna um dicionário.
 
 ## Formato de entrada
 
