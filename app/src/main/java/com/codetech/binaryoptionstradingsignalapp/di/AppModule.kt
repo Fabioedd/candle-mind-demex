@@ -1,7 +1,7 @@
 package com.codetech.binaryoptionstradingsignalapp.di
 
 import android.content.Context
-import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
+import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PythonStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PreSignalDetector
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
@@ -21,7 +21,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideLuaStrategyEngine(): LuaStrategyEngine = LuaStrategyEngine()
+    fun providePythonStrategyEngine(@dagger.hilt.android.qualifiers.ApplicationContext context: Context): PythonStrategyEngine = PythonStrategyEngine(context)
 
     @Provides
     @Singleton
@@ -42,11 +42,11 @@ object AppModule {
     fun provideTradingRepository(
         apiService: AlphaVantageService,
         simulator: MarketDataSimulator,
-        luaStrategyEngine: LuaStrategyEngine,
+        pythonStrategyEngine: PythonStrategyEngine,
         preSignalDetector: PreSignalDetector,
         backtestMemory: BacktestMemoryStore
     ): TradingRepository {
-        return TradingRepository(apiService, simulator, luaStrategyEngine, preSignalDetector, backtestMemory)
+        return TradingRepository(apiService, simulator, pythonStrategyEngine, preSignalDetector, backtestMemory)
     }
 
     @Provides
