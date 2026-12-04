@@ -164,33 +164,28 @@ class PythonStrategyEngine @Inject constructor(
         maximumSamples: Int = 120,
         shouldContinue: () -> Boolean = { true }
     ): StrategyBacktest? {
-        if (targetType == SignalType.NONE || script.isBlank() ||
+        if (!shouldContinue() || targetType == SignalType.NONE || script.isBlank() ||
             closedCandles.size < 100 + maximumSamples + 1
         ) return null
         val ordered = closedCandles.sortedBy { it.timestamp }
-        val firstIndex = ordered.size - maximumSamples - 1
-        var wins = 0
-        var losses = 0
-        for (index in firstIndex until ordered.lastIndex) {
-            if (!shouldContinue()) return null
-            val decision = try {
-                analyze(script, ordered.subList(0, index + 1))
-            } catch (error: Exception) {
-                BullxDiagnostics.log(
-                    "ERRO EXECUTANDO SCRIPT PYTHON NO BACKTEST: " +
-                        (error.message ?: error.javaClass.simpleName)
-                )
-                return null
-            } ?: continue
-            if (decision.type != targetType) continue
-            val expiry = ordered[index + 1]
-            val isWin = when (targetType) {
-                SignalType.BUY -> expiry.close > expiry.open
-                SignalType.SELL -> expiry.close < expiry.open
-                SignalType.NONE -> false
-            }
-            if (isWin) wins++ else losses++
+        // Run all historical samples in Python with one bridge call. This avoids a
+        // JNI/Python transition and strategy initialization for every candle.
+        val payload = synchronized(executionLock) {
+            pythonModule().callAttr(
+                "backtest_strategy",
+                script,
+                candlesJson(ordered),
+                if (targetType == SignalType.BUY) "CALL" else "PUT",
+                minimumTrades,
+                maximumSamples
+            ).toString()
         }
-        return StrategyBacktest(wins, losses).takeIf { it.trades >= minimumTrades }
+        if (!shouldContinue()) return null
+        val result = JSONObject(payload)
+        if (result.optBoolean("insufficient", false)) return null
+        return StrategyBacktest(
+            wins = result.optInt("wins"),
+            losses = result.optInt("losses")
+        ).takeIf { it.trades >= minimumTrades }
     }
 }
