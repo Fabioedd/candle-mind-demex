@@ -110,6 +110,9 @@ fun MainScreen(
                 fontWeight = FontWeight.Bold
             )
 
+
+
+            if (!uiState.isMonitoring) {
             ScriptTelegramSettings(
                 primaryScript = uiState.primaryScript,
                 primaryEnabled = uiState.primaryScriptEnabled,
@@ -123,8 +126,6 @@ fun MainScreen(
                 onSave = { viewModel.saveSettings() },
                 onTestTelegram = { viewModel.testTelegram() }
             )
-
-            if (!uiState.isMonitoring) {
                 // No asset picker or confidence threshold: Bullx catalog and strategy decide automatically.
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -135,26 +136,6 @@ fun MainScreen(
                         Text(uiState.bullxStatus, style = MaterialTheme.typography.bodySmall)
 
                         if (!uiState.isBullxConnected && !uiState.isConnecting) {
-                            Text("ESCOLHA O TIMEFRAME", modifier = Modifier.padding(top = 10.dp), fontWeight = FontWeight.Bold)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                TradingTimeframe.values().forEach { timeframe ->
-                                    Button(
-                                        onClick = { viewModel.updateTimeframe(timeframe) },
-                                        modifier = Modifier.weight(1f),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (uiState.selectedTimeframe == timeframe)
-                                                MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                                            contentColor = if (uiState.selectedTimeframe == timeframe)
-                                                MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                                        )
-                                    ) {
-                                        Text(if (timeframe == TradingTimeframe.M5) "M5 • 5 MIN" else "M15 • 15 MIN")
-                                    }
-                                }
-                            }
                             OutlinedTextField(
                                 value = bullxEmail,
                                 onValueChange = { bullxEmail = it },
@@ -283,7 +264,7 @@ fun MainScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "${uiState.openPairs.size} disponíveis • ${uiState.closedPairs.size} indisponíveis • catálogo dinâmico • ${uiState.selectedTimeframe.label}",
+                            "Análise M5 • reconexão automática",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -298,153 +279,58 @@ fun MainScreen(
 
 
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                        Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${uiState.openPairs.size}", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            Text("DISPONÍVEIS", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                        Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${uiState.closedPairs.size}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                            Text("INDISPONÍVEIS", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                val settledSignals = uiState.wins + uiState.losses
-                val overallAccuracy = if (settledSignals > 0) uiState.wins * 100.0 / settledSignals else 0.0
-                Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                        Column(Modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${uiState.wins}", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            Text("VITÓRIAS", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                        Column(Modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${uiState.losses}", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
-                            Text("DERROTAS", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                        Column(Modifier.fillMaxWidth().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(String.format(java.util.Locale.US, "%.1f%%", overallAccuracy), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("ASSERTIVIDADE", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Card(
-                        modifier = Modifier.weight(1f),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                "${uiState.preSignalsFound}",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text("PRÉ-SINAIS", fontWeight = FontWeight.Bold)
-                            Text(
-                                "${uiState.preSignalAssetsAnalyzed}/${uiState.openPairs.size} ativos varridos",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                if (uiState.selectedTimeframe == TradingTimeframe.M5)
-                                    "Varredura: 3:30–4:00 da vela"
-                                else
-                                    "Varredura: 13:30–14:00 da vela",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("${uiState.wins}", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            Text("VITÓRIAS", fontWeight = FontWeight.Bold)
                         }
                     }
-                    Card(
-                        modifier = Modifier.weight(1f),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                "${uiState.startedBacktests}",
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text("BACKTESTS INICIADOS", fontWeight = FontWeight.Bold)
-                            Text(
-                                "Finalizados: ${uiState.completedBacktests} • começam ao detectar cada pré-sinal",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("${uiState.losses}", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                            Text("DERROTAS", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
 
-                // Dois sinais do mesmo tamanho: o anterior à esquerda e o mais novo à direita.
-                if (uiState.previousSignal != null || uiState.currentSignal != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(0.dp),
-                        verticalAlignment = Alignment.Top
+                AnalysisDashboard(
+                    preSignalsFound = uiState.preSignalsFound,
+                    assetsScanned = uiState.preSignalAssetsAnalyzed,
+                    totalAssets = uiState.openPairs.size,
+                    backtestsStarted = uiState.startedBacktests,
+                    backtestsCompleted = uiState.completedBacktests
+                )
+
+                if (uiState.backtestRanking.isNotEmpty()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopStart) {
-                            uiState.previousSignal?.let { signal ->
-                                SignalAlertCard(signal = signal)
-                            }
-                        }
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopEnd) {
-                            uiState.currentSignal?.let { signal ->
-                                SignalAlertCard(signal = signal)
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text("CLASSIFICAÇÃO DO BACKTEST", fontWeight = FontWeight.Bold)
+                            uiState.backtestRanking.sortedByDescending { it.accuracy }.forEachIndexed { index, item ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("${uiState.openPairs.firstOrNull { it.name == item.pairName }?.displayName ?: item.pairName.replace('_', ' ')}", fontWeight = FontWeight.SemiBold)
+                                    Text(String.format(java.util.Locale.US, "%.1f%%", item.accuracy), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
                 }
 
-                if (uiState.currentSignal == null && uiState.previousSignal == null) {
+                if (uiState.currentSignal != null) {
+                    SignalAlertCard(signal = uiState.currentSignal!!)
+                } else {
                     Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(22.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                "AGUARDANDO SINAIS",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                "O sistema está analisando automaticamente todos os ativos que a Bullx informou como abertos. O próximo sinal confirmado aparecerá aqui.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("AGUARDANDO SINAIS", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text("A busca M5 está ativa. O primeiro pré-sinal confirmado, classificado pelo backtest, aparecerá aqui.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

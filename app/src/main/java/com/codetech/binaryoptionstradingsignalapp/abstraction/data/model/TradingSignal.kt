@@ -22,9 +22,11 @@ data class TradingSignal(
     val entryTime: LocalDateTime = timestamp.withSecond(0).withNano(0)
         .withMinute(0).plusMinutes(((timestamp.minute / expiryMinutes) + 1) * expiryMinutes.toLong()),
     val backtestAccuracy: Double? = null,
-    val backtestTrades: Int = 0
+    val backtestTrades: Int = 0,
+    val backtestWins: Int = 0,
+    val backtestLosses: Int = 0
 ) {
-    val timeframe: TradingTimeframe get() = if (expiryMinutes >= 15) TradingTimeframe.M15 else TradingTimeframe.M5
+    val timeframe: TradingTimeframe get() = TradingTimeframe.M5
 
     @RequiresApi(Build.VERSION_CODES.O)
     fun isValid(): Boolean {
