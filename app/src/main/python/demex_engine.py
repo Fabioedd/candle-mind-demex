@@ -11,12 +11,14 @@ _CACHE = {}
 
 def _namespace(script):
     key = hashlib.sha256(script.encode("utf-8")).hexdigest()
-    if key not in _CACHE:
-        namespace = {"__name__": "demex_user_strategy"}
-        exec(compile(script, "<demex-user-script>", "exec"), namespace, namespace)
-        _CACHE.clear()
-        _CACHE[key] = namespace
-    return _CACHE[key]
+    code = _CACHE.get(key)
+    if code is None:
+        code = compile(script, "<demex-user-script>", "exec")
+        _CACHE[key] = code
+    # Each asset/backtest gets isolated globals, while compiled bytecode is cached.
+    namespace = {"__name__": "demex_user_strategy"}
+    exec(code, namespace, namespace)
+    return namespace
 
 def _function(namespace):
     fn = namespace.get("analyze")
