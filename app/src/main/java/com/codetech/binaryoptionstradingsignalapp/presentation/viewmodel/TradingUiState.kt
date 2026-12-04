@@ -593,9 +593,10 @@ class TradingViewModel @Inject constructor(
                 lastSignal = signal
             )
             if (validSignal) {
-                val signalKey = "${signal.pair.name}-${signal.type}-${signal.entryTime}"
+                // A card has its own identity, even if two signals share the same M5 entry window.
+                val signalKey = "${signal.pair.name}-${signal.type}-${signal.entryTime}-${signal.timestamp}"
                 val alreadyVisible = state.activeSignals.any {
-                    "${it.pair.name}-${it.type}-${it.entryTime}" == signalKey
+                    "${it.pair.name}-${it.type}-${it.entryTime}-${it.timestamp}" == signalKey
                 }
                 val active = if (alreadyVisible) state.activeSignals else listOf(signal) + state.activeSignals
                 state.copy(
@@ -615,14 +616,15 @@ class TradingViewModel @Inject constructor(
     }
 
     private fun archiveExpiredSignal(signal: TradingSignal) {
-        val key = "${signal.pair.name}-${signal.type}-${signal.entryTime}"
+        val key = "${signal.pair.name}-${signal.type}-${signal.entryTime}-${signal.timestamp}"
         _uiState.update { state ->
             val history = if (state.signalHistory.any {
-                    "${it.pair.name}-${it.type}-${it.entryTime}" == key
+                    "${it.pair.name}-${it.type}-${it.entryTime}-${it.timestamp}" == key
                 }) state.signalHistory else (listOf(signal) + state.signalHistory).take(maxSignalHistory)
 
+            // Expire only this exact signal card; never remove another signal from the same asset.
             val active = state.activeSignals.filterNot {
-                "${it.pair.name}-${it.type}-${it.entryTime}" == key
+                "${it.pair.name}-${it.type}-${it.entryTime}-${it.timestamp}" == key
             }
             state.copy(
                 activeSignals = active,
