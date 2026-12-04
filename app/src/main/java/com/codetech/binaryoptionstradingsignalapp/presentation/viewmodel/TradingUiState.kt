@@ -147,7 +147,7 @@ class TradingViewModel @Inject constructor(
     fun saveSettings() {
         val state = _uiState.value
         if (state.primaryScriptEnabled && state.primaryScript.isBlank()) {
-            _uiState.update { it.copy(error = "O Script 1 está ativo, mas o código Lua está vazio.") }
+            _uiState.update { it.copy(error = "O script está ativo, mas o código Lua está vazio.") }
             return
         }
         settingsStore.saveScripts(state.primaryScript, state.primaryScriptEnabled, "", false)
