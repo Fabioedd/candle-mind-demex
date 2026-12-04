@@ -225,9 +225,9 @@ class TradingRepository @Inject constructor(
 
     /**
      * DEMEX pre-signal-first cycle exclusivo para M5:
-     * Scan for pre-signals from 90 seconds down to 60 seconds remaining, freeze the list,
-     * then start one directional backtest for every frozen candidate. At 30 seconds to close,
-     * rank usable completed tests and revalidate each candidate in rank order.
+     * Scan every available asset from 3m30s to 40s before close. The Lua script is evaluated
+     * against nearby hypothetical closing prices to detect an approaching trigger, then its
+     * directional backtest starts immediately. At 40s, revalidate and rank the candidates.
      * Only currently open assets with a fresh live feed are eligible.
      */
     @RequiresApi(Build.VERSION_CODES.O)
@@ -240,6 +240,7 @@ class TradingRepository @Inject constructor(
             var signalSentBucket: Long? = null
             var cacheFlushBucket: Long? = null
             val candidateFingerprints = mutableMapOf<CurrencyPair, String>()
+            val lastProbeAtByPair = mutableMapOf<CurrencyPair, Long>()
             val candidates = linkedMapOf<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision>()
             val scannedPairs = mutableSetOf<CurrencyPair>()
             val attemptedBacktestKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -390,6 +391,7 @@ class TradingRepository @Inject constructor(
                         signalSentBucket = null
                         cacheFlushBucket = null
                         candidateFingerprints.clear()
+                        lastProbeAtByPair.clear()
                         candidates.clear()
                         scannedPairs.clear()
                         attemptedBacktestKeys.clear()
@@ -414,6 +416,8 @@ class TradingRepository @Inject constructor(
                             val history = getCandles(pair)
                             val activeCandle = history.lastOrNull() ?: continue
                             if ((activeCandle.timestamp / intervalMs) * intervalMs != currentBucket) continue
+                            if (now - (lastProbeAtByPair[pair] ?: 0L) < 2_000L) continue
+                            lastProbeAtByPair[pair] = now
                             val fingerprint = "${activeCandle.timestamp}:${activeCandle.open}:${activeCandle.high}:${activeCandle.low}:${activeCandle.close}"
                             if (candidateFingerprints[pair] == fingerprint) continue
                             candidateFingerprints[pair] = fingerprint
@@ -422,7 +426,7 @@ class TradingRepository @Inject constructor(
                             }
 
                             val decision = withContext(Dispatchers.Default) {
-                                runCatching { luaStrategyEngine.preview(scriptSnapshot, history) }.getOrNull()
+                                runCatching { luaStrategyEngine.anticipate(scriptSnapshot, history) }.getOrNull()
                             }
                             if (decision == null) {
                                 candidates.remove(pair)
@@ -465,7 +469,7 @@ class TradingRepository @Inject constructor(
                             val candle = history.lastOrNull() ?: continue
                             if ((candle.timestamp / intervalMs) * intervalMs != currentBucket) continue
                             val freshDecision = withContext(Dispatchers.Default) {
-                                runCatching { luaStrategyEngine.preview(scriptSnapshot, history) }.getOrNull()
+                                runCatching { luaStrategyEngine.anticipate(scriptSnapshot, history) }.getOrNull()
                             }
                             if (freshDecision == null || freshDecision.type != originalDecision.type) {
                                 BullxDiagnostics.log(

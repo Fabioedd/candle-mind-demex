@@ -4,6 +4,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.StrategyPanelData
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.StrategyPanelItem
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
+import kotlin.math.abs
 import org.luaj.vm2.Globals
 import org.luaj.vm2.LuaTable
 import org.luaj.vm2.LuaValue
@@ -161,6 +162,80 @@ class LuaStrategyEngine {
     }
 
     /**
+     * Strategy-agnostic pre-signal detection.
+     *
+     * First checks the real, current candle. If the script still returns NONE,
+     * it replays the unchanged Lua strategy against small, physically valid
+     * variations of the forming candle's close. Every Lua condition and filter
+     * is therefore evaluated by the script itself (not by hard-coded EMA/MACD
+     * rules). A candidate is accepted only when a directional result appears
+     * within 20% of the recent average candle range from the live close.
+     *
+     * This is a proximity estimate, not a guarantee of the future candle close.
+     */
+    fun anticipate(
+        script: String,
+        candles: List<Candle>,
+        onRejected: (String) -> Unit = {}
+    ): LuaDecision? {
+        if (script.isBlank() || candles.size < 3) return null
+
+        val actual = runCatching {
+            execute(script, candles, onRejected, preferPreview = false).decision
+        }.getOrNull()
+        if (actual != null && actual.type != SignalType.NONE) return actual
+
+        val customPreview = runCatching {
+            execute(script, candles, onRejected = {}, preferPreview = true).decision
+        }.getOrNull()
+        if (customPreview != null && customPreview.type != SignalType.NONE) return customPreview
+
+        val current = candles.last()
+        if (!current.close.isFinite() || current.close <= 0.0) return null
+
+        val recentRanges = candles.takeLast(21).dropLast(1)
+            .map { it.totalRange }
+            .filter { it.isFinite() && it > 0.0 }
+        val averageRange = recentRanges.average().takeIf { it.isFinite() && it > 0.0 }
+            ?: current.totalRange.takeIf { it.isFinite() && it > 0.0 }
+            ?: return null
+
+        val maxDistance = averageRange * 0.20
+        if (!maxDistance.isFinite() || maxDistance <= 0.0) return null
+
+        val candidates = mutableListOf<Pair<Double, LuaDecision>>()
+        for (step in -2..2) {
+            if (step == 0) continue
+            val simulatedClose = current.close + maxDistance * step / 2.0
+            if (!simulatedClose.isFinite() || simulatedClose <= 0.0) continue
+
+            val simulatedCandle = current.copy(
+                close = simulatedClose,
+                high = maxOf(current.high, current.open, simulatedClose),
+                low = minOf(current.low, current.open, simulatedClose)
+            )
+            val simulatedCandles = candles.toMutableList().also {
+                it[it.lastIndex] = simulatedCandle
+            }
+            val decision = runCatching {
+                execute(script, simulatedCandles, onRejected = {}, preferPreview = false).decision
+            }.getOrNull() ?: continue
+
+            if (decision.type != SignalType.NONE) {
+                candidates += abs(simulatedClose - current.close) to decision
+            }
+        }
+
+        val nearest = candidates.minByOrNull { it.first } ?: return null
+        val distancePercent = nearest.first / averageRange * 100.0
+        return nearest.second.copy(
+            reason = "Pré-sinal antecipado: o gatilho e os filtros do próprio script ficam alcançáveis a " +
+                String.format(java.util.Locale.US, "%.1f%%", distancePercent) +
+                " da faixa média da vela. " + nearest.second.reason
+        )
+    }
+
+    /**
      * Replays the exact configured Lua strategy on closed historical candles for the selected timeframe.
      * A decision made at candle i is settled on candle i+1, matching one-candle expiry.
      * Only historical signals in the current candidate's direction are counted. The forming candle must never be passed here.
@@ -176,7 +251,7 @@ class LuaStrategyEngine {
         maximumSamples: Int = 120,
         shouldContinue: () -> Boolean = { true }
     ): StrategyBacktest? {
-        if (targetType == SignalType.NONE || closedCandles.size < 200 + maximumSamples + 1) return null
+        if (targetType == SignalType.NONE || closedCandles.size < 100 + maximumSamples + 1) return null
         val ordered = closedCandles.sortedBy { it.timestamp }
         val firstIndex = ordered.size - maximumSamples - 1
         var wins = 0
