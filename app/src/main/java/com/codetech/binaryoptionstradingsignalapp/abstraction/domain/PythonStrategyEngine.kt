@@ -11,6 +11,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONArray
 import org.json.JSONObject
 import javax.inject.Inject
+import javax.inject.Singleton
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
 
 data class StrategyDecision(
     val type: SignalType,
@@ -32,6 +34,7 @@ data class StrategyBacktest(
  * Kotlin remains responsible for market data, pre-signal detection, backtesting cadence,
  * ranking, signal delivery and Telegram.
  */
+@Singleton
 class PythonStrategyEngine @Inject constructor(
     @ApplicationContext context: Context
 ) {
@@ -199,7 +202,7 @@ class PythonStrategyEngine @Inject constructor(
 
         for (index in firstIndex until ordered.lastIndex) {
             if (!shouldContinue()) return null
-            val decision = runCatching {
+            val decision = try {
                 combine(
                     candles = ordered.subList(0, index + 1),
                     primaryScript = primaryScript,
@@ -207,7 +210,13 @@ class PythonStrategyEngine @Inject constructor(
                     secondaryScript = secondaryScript,
                     secondaryEnabled = secondaryEnabled
                 )
-            }.getOrNull() ?: continue
+            } catch (error: Exception) {
+                BullxDiagnostics.log(
+                    "ERRO EXECUTANDO SCRIPT PYTHON NO BACKTEST: " +
+                        (error.message ?: error.javaClass.simpleName)
+                )
+                return null
+            } ?: continue
 
             if (decision.type != targetType) continue
             val expiryCandle = ordered[index + 1]
