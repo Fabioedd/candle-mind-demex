@@ -16,18 +16,7 @@ class AppSettingsStore(context: Context) {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
     }
-    fun loadPrimaryScript(): String {
-        val saved = scripts.getString("primary_script", "") ?: ""
-        // Remove somente a antiga estratégia padrão conhecida, sem apagar scripts personalizados.
-        val isLegacyDefault = saved.contains("EMA50/200 alinhadas") &&
-            saved.contains("local function adx(c,p)") &&
-            saved.contains("local function good(c)")
-        if (isLegacyDefault) {
-            scripts.edit().remove("primary_script").putBoolean("primary_enabled", false).apply()
-            return ""
-        }
-        return saved
-    }
+    fun loadPrimaryScript(): String = scripts.getString("primary_script", "") ?: ""
     fun loadSecondaryScript(): String = scripts.getString("secondary_script", "") ?: ""
     fun isPrimaryEnabled(): Boolean = scripts.getBoolean("primary_enabled", false)
     fun isSecondaryEnabled(): Boolean = scripts.getBoolean("secondary_enabled", false)
