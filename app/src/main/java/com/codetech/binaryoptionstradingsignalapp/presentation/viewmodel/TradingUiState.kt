@@ -15,7 +15,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxReadO
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.MonitoringForegroundService
-import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
+import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PythonStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimeframe
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -147,7 +147,7 @@ class TradingViewModel @Inject constructor(
     fun saveSettings() {
         val state = _uiState.value
         if (state.primaryScriptEnabled && state.primaryScript.isBlank()) {
-            _uiState.update { it.copy(error = "O script está ativo, mas o código Lua está vazio.") }
+            _uiState.update { it.copy(error = "O script está ativo, mas o código Python está vazio.") }
             return
         }
         settingsStore.saveScripts(state.primaryScript, state.primaryScriptEnabled, "", false)
