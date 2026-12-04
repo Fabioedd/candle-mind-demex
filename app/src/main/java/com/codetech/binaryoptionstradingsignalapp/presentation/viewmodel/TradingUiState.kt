@@ -32,7 +32,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import java.time.ZoneId
-import java.time.Instant
 import java.util.Locale
 import javax.inject.Inject
 
@@ -541,7 +540,7 @@ class TradingViewModel @Inject constructor(
     private fun buildHistoricalCsv(data: Map<String, List<Candle>>): String {
         val output = StringBuilder()
         output.append("# DEMEX HISTORICO OTC,M5,210 candles fechados por ativo,vela atual excluida\n")
-        output.append("asset,timestamp_utc,open,high,low,close,body,upper_wick,lower_wick,range,direction,volume\n")
+        output.append("asset,timestamp_epoch_ms,open,high,low,close,body,upper_wick,lower_wick,range,direction,volume\n")
         data.toSortedMap().forEach { (asset, candles) ->
             candles.forEach { candle ->
                 val direction = when {
@@ -550,7 +549,7 @@ class TradingViewModel @Inject constructor(
                     else -> "DOJI"
                 }
                 output.append(asset).append(',')
-                    .append(Instant.ofEpochMilli(candle.timestamp).toString()).append(',')
+                    .append(candle.timestamp).append(',')
                     .append(String.format(Locale.US, "%.10f", candle.open)).append(',')
                     .append(String.format(Locale.US, "%.10f", candle.high)).append(',')
                     .append(String.format(Locale.US, "%.10f", candle.low)).append(',')
