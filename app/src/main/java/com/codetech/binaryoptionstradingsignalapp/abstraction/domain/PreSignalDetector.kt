@@ -7,26 +7,26 @@ import kotlin.math.abs
 /**
  * Native APK pre-signal recognition.
  *
- * The detector owns anticipation. Lua is used only as the strategy calculator:
+ * The detector owns anticipation. Python is used only as the strategy calculator:
  * it receives the real or simulated candles and returns CALL, PUT or NONE.
- * No Lua preview/pre-signal function is consulted.
+ * No Python preview/pre-signal function is consulted.
  *
  * A candidate is accepted only when the configured strategy produces a
  * directional result within 20% of the recent average candle range.
  * This is a proximity estimate, not a guarantee of the future candle close.
  */
 class PreSignalDetector @Inject constructor(
-    private val luaStrategyEngine: LuaStrategyEngine
+    private val pythonStrategyEngine: PythonStrategyEngine
 ) {
     fun detect(
         script: String,
         candles: List<Candle>,
         onRejected: (String) -> Unit = {}
-    ): LuaDecision? {
+    ): PythonDecision? {
         if (script.isBlank() || candles.size < 3) return null
 
         val actual = runCatching {
-            luaStrategyEngine.analyze(script, candles, onRejected)
+            pythonStrategyEngine.analyze(script, candles, onRejected)
         }.getOrNull()
         if (actual != null) return actual
 
@@ -43,7 +43,7 @@ class PreSignalDetector @Inject constructor(
         val maxDistance = averageRange * 0.20
         if (!maxDistance.isFinite() || maxDistance <= 0.0) return null
 
-        val candidates = mutableListOf<Pair<Double, LuaDecision>>()
+        val candidates = mutableListOf<Pair<Double, PythonDecision>>()
         for (step in -2..2) {
             if (step == 0) continue
             val simulatedClose = current.close + maxDistance * step / 2.0
@@ -58,7 +58,7 @@ class PreSignalDetector @Inject constructor(
                 it[it.lastIndex] = simulatedCandle
             }
             val decision = runCatching {
-                luaStrategyEngine.analyze(script, simulatedCandles)
+                pythonStrategyEngine.analyze(script, simulatedCandles)
             }.getOrNull() ?: continue
 
             candidates += abs(simulatedClose - current.close) to decision
