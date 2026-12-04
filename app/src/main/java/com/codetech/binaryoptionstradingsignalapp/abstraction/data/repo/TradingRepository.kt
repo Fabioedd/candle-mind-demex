@@ -5,7 +5,7 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
-import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
+import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PythonStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PreSignalDetector
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.MarketCondition
 import java.time.LocalDateTime
@@ -39,7 +39,7 @@ import javax.inject.Singleton
 class TradingRepository @Inject constructor(
     private val apiService: AlphaVantageService,
     private val simulator: MarketDataSimulator,
-    private val luaStrategyEngine: LuaStrategyEngine,
+    private val pythonStrategyEngine: LuaStrategyEngine,
     private val preSignalDetector: PreSignalDetector,
     private val backtestMemory: BacktestMemoryStore
 ) {
@@ -243,7 +243,7 @@ class TradingRepository @Inject constructor(
             var cacheFlushBucket: Long? = null
             val candidateFingerprints = mutableMapOf<CurrencyPair, String>()
             val lastProbeAtByPair = mutableMapOf<CurrencyPair, Long>()
-            val candidates = linkedMapOf<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision>()
+            val candidates = linkedMapOf<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.StrategyDecision>()
             val scannedPairs = mutableSetOf<CurrencyPair>()
             val attemptedBacktestKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
             val completedBacktests = java.util.concurrent.ConcurrentHashMap<String, BacktestMemoryStore.Entry>()
