@@ -492,7 +492,7 @@ class TradingViewModel @Inject constructor(
                             repository.initializePair(pair)
                             BullxDiagnostics.log("Ativo disponível e adicionado à análise ${_uiState.value.selectedTimeframe.label}: ${pair.displayName}.")
                         }
-                        // Atualiza os valores do painel Lua durante o monitoramento.
+                        // Atualiza os valores do painel Python durante o monitoramento.
                         currentOpen.forEach { pair -> updatePairStatus(pair, true) }
                         _uiState.update { state ->
                             val statuses = state.pairStatuses.toMutableMap()
