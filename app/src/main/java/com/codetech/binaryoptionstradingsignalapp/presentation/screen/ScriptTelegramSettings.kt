@@ -42,8 +42,8 @@ fun ScriptTelegramSettings(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            Text("ESTRATÉGIA LUA", style = MaterialTheme.typography.titleMedium)
-            Text("Configure um único script Lua. O backtest histórico calcula a porcentagem de assertividade enviada.")
+            Text("ESTRATÉGIA PYTHON", style = MaterialTheme.typography.titleMedium)
+            Text("Configure um único script Python. O backtest histórico calcula a porcentagem de assertividade enviada.")
             TabRow(selectedTabIndex = selectedTab) {
                 Tab(selectedTab == 0, { selectedTab = 0 }, text = { Text("SCRIPT") })
                 Tab(selectedTab == 1, { selectedTab = 1 }, text = { Text("TELEGRAM") })
@@ -57,7 +57,7 @@ fun ScriptTelegramSettings(
                     value = primaryScript,
                     onValueChange = onPrimaryScriptChange,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
-                    label = { Text("Código Lua — estratégia principal") },
+                    label = { Text("Código Python — estratégia principal") },
                     minLines = 10
                 )
             } else {
