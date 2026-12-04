@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.CurrencyPair
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.PairStatus
+import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.BacktestRankingItem
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.repo.TradingRepository
@@ -31,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import java.time.ZoneId
+import java.util.Locale
 import javax.inject.Inject
 
 data class TradingUiState(
@@ -51,6 +53,12 @@ data class TradingUiState(
     val preSignalAssetsAnalyzed: Int = 0,
     val preSignalsFound: Int = 0,
     val backtestRanking: List<BacktestRankingItem> = emptyList(),
+    val historicalCollectionProgress: Int = 0,
+    val historicalAssetsCollected: Int = 0,
+    val historicalAssetsTotal: Int = 0,
+    val historicalCollectionReady: Boolean = false,
+    val historicalCollectionStatus: String = "Aguardando conexão com a BullX",
+    val historicalExportText: String = "",
     val bullxStatus: String = "Desconectado",
     val isBullxConnected: Boolean = false,
     val isConnecting: Boolean = false,
@@ -79,6 +87,7 @@ class TradingViewModel @Inject constructor(
     private var catalogSyncJob: Job? = null
     private var reconnectJob: Job? = null
     private var connectionJob: Job? = null
+    private var historicalCollectionJob: Job? = null
     // Mantém a intenção de análise ativa durante quedas temporárias da conexão.
     @Volatile private var resumeMonitoringAfterReconnect: Boolean = false
     @Volatile private var savedBullxEmail: String? = null
@@ -354,6 +363,8 @@ class TradingViewModel @Inject constructor(
                         closedPairs = repository.getClosedPairs(),
                         error = null
                     ) }
+                    BullxDiagnostics.log("BullX conectada; iniciando coleta histórica OTC em paralelo à análise existente.")
+                    startHistoricalCollection()
                     BullxDiagnostics.log("BullX conectada; iniciando a análise ${timeframe.label} automaticamente.")
                     startAutomaticReconnect(email.trim(), password, timeframe)
                     startMonitoring(resetSession = true)
@@ -404,6 +415,7 @@ class TradingViewModel @Inject constructor(
                         error = null
                     ) }
                     BullxDiagnostics.log("BullX reconectada; histórico e sinais da sessão preservados.")
+                    startHistoricalCollection()
                     if (resumeMonitoringAfterReconnect && monitoringJob?.isActive != true) {
                         BullxDiagnostics.log("Retomando análise automaticamente após a reconexão BullX.")
                         startMonitoring(resetSession = false)
@@ -426,7 +438,143 @@ class TradingViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Coleta independente da estratégia: captura somente candles M5 já fechados.
+     * A vela em formação é excluída pelo início do bucket M5 atual.
+     */
+    private fun startHistoricalCollection() {
+        if (_uiState.value.historicalCollectionReady) return
+        if (historicalCollectionJob?.isActive == true) return
+
+        val otcPairs = repository.getOpenPairs().filter { pair ->
+            pair.name.contains("OTC", ignoreCase = true) ||
+                pair.displayName.contains("OTC", ignoreCase = true)
+        }.distinctBy { it.name }
+
+        if (otcPairs.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    historicalCollectionProgress = 0,
+                    historicalAssetsCollected = 0,
+                    historicalAssetsTotal = 0,
+                    historicalCollectionReady = false,
+                    historicalCollectionStatus = "Nenhum ativo OTC disponível no catálogo atual.",
+                    historicalExportText = ""
+                )
+            }
+            BullxDiagnostics.log("COLETA HISTÓRICA: nenhum ativo OTC disponível para leitura.")
+            return
+        }
+
+        historicalCollectionJob = viewModelScope.launch {
+            val collected = linkedMapOf<String, List<Candle>>()
+            _uiState.update {
+                it.copy(
+                    historicalCollectionProgress = 0,
+                    historicalAssetsCollected = 0,
+                    historicalAssetsTotal = otcPairs.size,
+                    historicalCollectionReady = false,
+                    historicalCollectionStatus = "Lendo 210 velas M5 fechadas de ${otcPairs.size} ativos OTC...",
+                    historicalExportText = ""
+                )
+            }
+            BullxDiagnostics.log("COLETA HISTÓRICA INICIADA: ${otcPairs.size} ativos OTC; meta de 210 candles M5 fechados por ativo; vela atual excluída.")
+
+            var lastWaitingLogAt = 0L
+            while (collected.size < otcPairs.size) {
+                val now = System.currentTimeMillis()
+                val currentM5BucketStart = (now / 300_000L) * 300_000L
+
+                otcPairs.forEach { pair ->
+                    if (collected.containsKey(pair.name)) return@forEach
+                    val closedCandles = repository.getCandles(pair)
+                        .asSequence()
+                        .filter { candle -> candle.timestamp < currentM5BucketStart }
+                        .distinctBy { candle -> candle.timestamp }
+                        .sortedBy { candle -> candle.timestamp }
+                        .toList()
+                        .takeLast(210)
+
+                    if (closedCandles.size == 210) {
+                        collected[pair.name] = closedCandles
+                        BullxDiagnostics.log("COLETA HISTÓRICA: ${pair.displayName} concluído; 210/210 velas fechadas.")
+                    }
+                }
+
+                val completed = collected.size
+                val progress = (completed * 100 / otcPairs.size).coerceIn(0, 100)
+                _uiState.update {
+                    it.copy(
+                        historicalCollectionProgress = progress,
+                        historicalAssetsCollected = completed,
+                        historicalAssetsTotal = otcPairs.size,
+                        historicalCollectionStatus = if (completed == otcPairs.size) {
+                            "Leitura histórica validada."
+                        } else {
+                            "Coletando histórico: $completed/${otcPairs.size} ativos completos."
+                        }
+                    )
+                }
+
+                if (completed < otcPairs.size) {
+                    if (now - lastWaitingLogAt >= 10_000L) {
+                        val waiting = otcPairs.size - completed
+                        BullxDiagnostics.log("COLETA HISTÓRICA AGUARDANDO: $waiting ativo(s) ainda não forneceram 210 velas M5 fechadas.")
+                        lastWaitingLogAt = now
+                    }
+                    delay(750L)
+                }
+            }
+
+            val export = withContext(Dispatchers.Default) {
+                buildHistoricalCsv(collected)
+            }
+            _uiState.update {
+                it.copy(
+                    historicalCollectionProgress = 100,
+                    historicalAssetsCollected = otcPairs.size,
+                    historicalAssetsTotal = otcPairs.size,
+                    historicalCollectionReady = true,
+                    historicalCollectionStatus = "Concluído: ${otcPairs.size} ativos • 210 velas fechadas por ativo.",
+                    historicalExportText = export
+                )
+            }
+            BullxDiagnostics.log("COLETA HISTÓRICA CONCLUÍDA: 100%; ${otcPairs.size} ativos OTC; ${otcPairs.size * 210} candles fechados; vela atual excluída. Botão COPIAR HISTÓRICO liberado.")
+        }
+    }
+
+    private fun buildHistoricalCsv(data: Map<String, List<Candle>>): String {
+        val output = StringBuilder()
+        output.append("# DEMEX HISTORICO OTC,M5,210 candles fechados por ativo,vela atual excluida\n")
+        output.append("asset,timestamp_epoch_ms,open,high,low,close,body,upper_wick,lower_wick,range,direction,volume\n")
+        data.toSortedMap().forEach { (asset, candles) ->
+            candles.forEach { candle ->
+                val direction = when {
+                    candle.close > candle.open -> "BULLISH"
+                    candle.close < candle.open -> "BEARISH"
+                    else -> "DOJI"
+                }
+                output.append(asset).append(',')
+                    .append(candle.timestamp).append(',')
+                    .append(String.format(Locale.US, "%.10f", candle.open)).append(',')
+                    .append(String.format(Locale.US, "%.10f", candle.high)).append(',')
+                    .append(String.format(Locale.US, "%.10f", candle.low)).append(',')
+                    .append(String.format(Locale.US, "%.10f", candle.close)).append(',')
+                    .append(String.format(Locale.US, "%.10f", candle.body)).append(',')
+                    .append(String.format(Locale.US, "%.10f", candle.upperWick)).append(',')
+                    .append(String.format(Locale.US, "%.10f", candle.lowerWick)).append(',')
+                    .append(String.format(Locale.US, "%.10f", candle.totalRange)).append(',')
+                    .append(direction).append(',')
+                    .append(if (candle.volume > 0.0) String.format(Locale.US, "%.4f", candle.volume) else "")
+                    .append('\n')
+            }
+        }
+        return output.toString()
+    }
+
     fun disconnectBullx() {
+        historicalCollectionJob?.cancel()
+        historicalCollectionJob = null
         connectionJob?.cancel()
         connectionJob = null
         reconnectJob?.cancel()
@@ -436,6 +584,7 @@ class TradingViewModel @Inject constructor(
         resumeMonitoringAfterReconnect = false
         stopMonitoring()
         repository.disconnectBullx()
+        _uiState.update { it.copy(historicalCollectionProgress = 0, historicalAssetsCollected = 0, historicalAssetsTotal = 0, historicalCollectionReady = false, historicalCollectionStatus = "Aguardando conexão com a BullX", historicalExportText = "") }
         _uiState.update { it.copy(isBullxConnected = false, isConnecting = false, isMonitoring = false, openPairs = emptyList(), closedPairs = emptyList(), pairStatuses = emptyMap(), bullxStatus = "Desconectado") }
     }
 
