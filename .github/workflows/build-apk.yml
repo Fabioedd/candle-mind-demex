@@ -1,7 +1,7 @@
 name: Build APK
 # Build and publish only the installable debug APK. Do not create a separate unsigned Release artifact.
 # CI validation for the DEMEX M5-only pre-signal, backtest and immediate-delivery implementation.
-# Validate the 210s-to-40s pre-signal scan and 40s delivery window.
+# Validate M5-only: 210s-to-40s pre-signal scan, 40s delivery, 80 available assets and 250 candles.
 
 on:
   workflow_dispatch:
