@@ -39,7 +39,7 @@ import javax.inject.Singleton
 class TradingRepository @Inject constructor(
     private val apiService: AlphaVantageService,
     private val simulator: MarketDataSimulator,
-    private val pythonStrategyEngine: LuaStrategyEngine,
+    private val pythonStrategyEngine: PythonStrategyEngine,
     private val preSignalDetector: PreSignalDetector,
     private val backtestMemory: BacktestMemoryStore
 ) {
@@ -253,7 +253,7 @@ class TradingRepository @Inject constructor(
 
             fun startBacktest(
                 pair: CurrencyPair,
-                decision: com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision,
+                decision: com.codetech.binaryoptionstradingsignalapp.abstraction.domain.StrategyDecision,
                 scriptSnapshot: String,
                 scriptEnabledSnapshot: Boolean,
                 strategyKey: String,
@@ -276,7 +276,7 @@ class TradingRepository @Inject constructor(
                             return@launch
                         }
                         val outcome = runCatching {
-                            luaStrategyEngine.backtest(
+                            pythonStrategyEngine.backtest(
                                 closedCandles = closedHistory,
                                 targetType = decision.type,
                                 primaryScript = scriptSnapshot,
@@ -461,11 +461,11 @@ class TradingRepository @Inject constructor(
                             val entry = completedBacktests[backtestKey(pair, decision.type)] ?: return@mapNotNull null
                             Triple(pair, decision, entry)
                         }.sortedWith(
-                            compareByDescending<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, BacktestMemoryStore.Entry>> { it.third.accuracy }
+                            compareByDescending<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.StrategyDecision, BacktestMemoryStore.Entry>> { it.third.accuracy }
                                 .thenByDescending { it.third.trades }
                         )
 
-                        var best: Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, BacktestMemoryStore.Entry>? = null
+                        var best: Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.StrategyDecision, BacktestMemoryStore.Entry>? = null
                         for ((pair, originalDecision, entry) in rankedCandidates) {
                             if (pair !in availablePairs || !hasFreshLiveFeed(pair)) continue
                             val history = getCandles(pair)
@@ -547,7 +547,7 @@ class TradingRepository @Inject constructor(
         }
     }
 
-    fun getLatestStrategyPanel(pair: CurrencyPair) = luaStrategyEngine.inspectConfigured(
+    fun getLatestStrategyPanel(pair: CurrencyPair) = pythonStrategyEngine.inspectConfigured(
         getCandles(pair), primaryScript, primaryScriptEnabled, "", false
     )
 
