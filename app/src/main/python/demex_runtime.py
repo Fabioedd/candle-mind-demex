@@ -125,3 +125,37 @@ def execute_strategy(source, candles_json):
         allow_nan=False,
         separators=(",", ":"),
     )
+
+
+def backtest_strategy(source, candles_json, target, minimum_trades=10, maximum_samples=109):
+    """Run the complete historical replay in one Python bridge call."""
+    candles = json.loads(candles_json)
+    maximum_samples = int(maximum_samples)
+    minimum_trades = int(minimum_trades)
+    if len(candles) < 100 + maximum_samples + 1:
+        return json.dumps({"insufficient": True, "wins": 0, "losses": 0, "trades": 0})
+    namespace = _load_strategy(source)
+    first_index = len(candles) - maximum_samples - 1
+    wins = losses = 0
+    for index in range(first_index, len(candles) - 1):
+        result = namespace["analyze"](candles[:index + 1])
+        if not isinstance(result, dict):
+            raise TypeError("analyze(candles) precisa retornar um dicionário.")
+        signal = str(result.get("signal", "NONE")).upper()
+        signal = {"BUY": "CALL", "COMPRA": "CALL", "SELL": "PUT", "VENDA": "PUT"}.get(signal, signal)
+        if signal != target:
+            continue
+        expiry = candles[index + 1]
+        won = expiry["close"] > expiry["open"] if target == "CALL" else expiry["close"] < expiry["open"]
+        if won:
+            wins += 1
+        else:
+            losses += 1
+    trades = wins + losses
+    return json.dumps({
+        "insufficient": trades < minimum_trades,
+        "wins": wins,
+        "losses": losses,
+        "trades": trades,
+        "accuracy": (wins * 100.0 / trades) if trades else 0.0,
+    }, separators=(",", ":"))
