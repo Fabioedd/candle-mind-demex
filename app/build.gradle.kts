@@ -5,7 +5,6 @@ plugins {
     id("kotlin-kapt")
     id("dagger.hilt.android.plugin")
     id("com.chaquo.python")
-    id("com.chaquo.python")
 }
 
 android {
@@ -16,13 +15,10 @@ android {
         applicationId = "com.codetech.binaryoptionstradingsignalapp"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
@@ -47,12 +43,6 @@ android {
     }
     buildFeatures {
         compose = true
-    }
-}
-
-chaquopy {
-    defaultConfig {
-        version = "3.11"
     }
 }
 
