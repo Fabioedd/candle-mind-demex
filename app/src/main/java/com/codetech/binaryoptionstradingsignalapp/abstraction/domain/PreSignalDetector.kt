@@ -1,6 +1,7 @@
 package com.codetech.binaryoptionstradingsignalapp.abstraction.domain
 
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
+import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxDiagnostics
 import javax.inject.Inject
 import kotlin.math.abs
 
@@ -28,9 +29,15 @@ class PreSignalDetector @Inject constructor(
         // A estratégia recebe no máximo os 210 candles mais recentes:
         // até 209 fechados anteriores e o candle M5 em formação.
         val analysisCandles = candles.takeLast(210)
-        val actual = runCatching {
+        val actual = try {
             pythonStrategyEngine.analyze(script, analysisCandles, onRejected)
-        }.getOrNull()
+        } catch (error: Exception) {
+            val message = "Falha na execução do script Python: " +
+                (error.message ?: error.javaClass.simpleName)
+            BullxDiagnostics.log(message)
+            onRejected(message)
+            return null
+        }
         if (actual != null) return actual
 
         val current = analysisCandles.last()
@@ -60,9 +67,15 @@ class PreSignalDetector @Inject constructor(
             val simulatedCandles = analysisCandles.toMutableList().also {
                 it[it.lastIndex] = simulatedCandle
             }
-            val decision = runCatching {
+            val decision = try {
                 pythonStrategyEngine.analyze(script, simulatedCandles)
-            }.getOrNull() ?: continue
+            } catch (error: Exception) {
+                val message = "Falha na execução do script Python durante o pré-sinal: " +
+                    (error.message ?: error.javaClass.simpleName)
+                BullxDiagnostics.log(message)
+                onRejected(message)
+                return null
+            } ?: continue
 
             candidates += abs(simulatedClose - current.close) to decision
         }
