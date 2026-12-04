@@ -67,7 +67,7 @@ def backtest_json(script, candles_json, target, minimum_trades=10, maximum_sampl
     first = len(candles) - maximum_samples - 1
     wins = losses = 0
     for index in range(first, len(candles) - 1):
-        signal = _analyze(namespace, candles[:index + 1])["signal"]
+        signal = _normalize(_function(namespace)(candles[:index + 1]))["signal"]
         signal = {"BUY": "CALL", "COMPRA": "CALL", "SELL": "PUT", "VENDA": "PUT"}.get(signal, signal)
         if signal != target:
             continue
