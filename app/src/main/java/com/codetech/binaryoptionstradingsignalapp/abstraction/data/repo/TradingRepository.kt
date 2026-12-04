@@ -5,7 +5,7 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Candle
 import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.TradingSignal
-import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
+import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PythonStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PreSignalDetector
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.MarketCondition
 import java.time.LocalDateTime
@@ -39,7 +39,7 @@ import javax.inject.Singleton
 class TradingRepository @Inject constructor(
     private val apiService: AlphaVantageService,
     private val simulator: MarketDataSimulator,
-    private val luaStrategyEngine: LuaStrategyEngine,
+    private val pythonStrategyEngine: PythonStrategyEngine,
     private val preSignalDetector: PreSignalDetector,
     private val backtestMemory: BacktestMemoryStore
 ) {
@@ -227,7 +227,7 @@ class TradingRepository @Inject constructor(
 
     /**
      * DEMEX pre-signal-first cycle exclusivo para M5:
-     * Scan every available asset from 3m30s to 40s before close. The Lua script is evaluated
+     * Scan every available asset from 3m30s to 40s before close. The Python script is evaluated
      * against nearby hypothetical closing prices to detect an approaching trigger, then its
      * directional backtest starts immediately. At 40s, revalidate and rank the candidates.
      * Only currently open assets with a fresh live feed are eligible.
@@ -243,7 +243,7 @@ class TradingRepository @Inject constructor(
             var cacheFlushBucket: Long? = null
             val candidateFingerprints = mutableMapOf<CurrencyPair, String>()
             val lastProbeAtByPair = mutableMapOf<CurrencyPair, Long>()
-            val candidates = linkedMapOf<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision>()
+            val candidates = linkedMapOf<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PythonDecision>()
             val scannedPairs = mutableSetOf<CurrencyPair>()
             val attemptedBacktestKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
             val completedBacktests = java.util.concurrent.ConcurrentHashMap<String, BacktestMemoryStore.Entry>()
@@ -253,7 +253,7 @@ class TradingRepository @Inject constructor(
 
             fun startBacktest(
                 pair: CurrencyPair,
-                decision: com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision,
+                decision: com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PythonDecision,
                 scriptSnapshot: String,
                 scriptEnabledSnapshot: Boolean,
                 strategyKey: String,
@@ -276,7 +276,7 @@ class TradingRepository @Inject constructor(
                             return@launch
                         }
                         val outcome = runCatching {
-                            luaStrategyEngine.backtest(
+                            pythonStrategyEngine.backtest(
                                 closedCandles = closedHistory,
                                 targetType = decision.type,
                                 primaryScript = scriptSnapshot,
@@ -287,7 +287,7 @@ class TradingRepository @Inject constructor(
                                 maximumSamples = 120,
                                 shouldContinue = {
                                     bullxConnected && activeBucket == currentBucket &&
-                                        currentBucket + intervalMs - System.currentTimeMillis() > 40_000L
+                                        currentBucket + intervalMs - System.currentTimeMillis() > 0L
                                 }
                             )
                         }
@@ -298,7 +298,7 @@ class TradingRepository @Inject constructor(
                             null
                         }
                         if (outcome.isSuccess && bullxConnected && activeBucket == currentBucket &&
-                            currentBucket + intervalMs - System.currentTimeMillis() > 40_000L
+                            currentBucket + intervalMs - System.currentTimeMillis() > 0L
                         ) {
                             synchronized(backtestCounterLock) {
                                 _completedBacktests.value = _completedBacktests.value + 1
@@ -310,7 +310,7 @@ class TradingRepository @Inject constructor(
                             }
                         }
                         if (result != null && result.trades > 0 && bullxConnected && activeBucket == currentBucket &&
-                            currentBucket + intervalMs - System.currentTimeMillis() > 40_000L
+                            currentBucket + intervalMs - System.currentTimeMillis() > 0L
                         ) {
                             val entry = BacktestMemoryStore.Entry(
                                 pairName = pair.name,
@@ -453,19 +453,17 @@ class TradingRepository @Inject constructor(
                     // Aos 40 segundos restantes, seleciona o maior backtest com pré-sinal ainda válido.
                     if (inDeliveryWindow && currentBucket != null && signalSentBucket != currentBucket) {
                         signalSentBucket = currentBucket
-                        backtestJobs.values.toList().forEach { it.cancel() }
-                        backtestJobs.clear()
-
+                        // Keep unfinished backtests running; the next M5 bucket cancels stale jobs.
                         val rankedCandidates = candidates.entries.mapNotNull { (pair, decision) ->
                             if (pair !in availablePairs) return@mapNotNull null
                             val entry = completedBacktests[backtestKey(pair, decision.type)] ?: return@mapNotNull null
                             Triple(pair, decision, entry)
                         }.sortedWith(
-                            compareByDescending<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, BacktestMemoryStore.Entry>> { it.third.accuracy }
+                            compareByDescending<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PythonDecision, BacktestMemoryStore.Entry>> { it.third.accuracy }
                                 .thenByDescending { it.third.trades }
                         )
 
-                        var best: Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, BacktestMemoryStore.Entry>? = null
+                        var best: Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PythonDecision, BacktestMemoryStore.Entry>? = null
                         for ((pair, originalDecision, entry) in rankedCandidates) {
                             if (pair !in availablePairs || !hasFreshLiveFeed(pair)) continue
                             val history = getCandles(pair)
@@ -547,7 +545,7 @@ class TradingRepository @Inject constructor(
         }
     }
 
-    fun getLatestStrategyPanel(pair: CurrencyPair) = luaStrategyEngine.inspectConfigured(
+    fun getLatestStrategyPanel(pair: CurrencyPair) = pythonStrategyEngine.inspectConfigured(
         getCandles(pair), primaryScript, primaryScriptEnabled, "", false
     )
 
