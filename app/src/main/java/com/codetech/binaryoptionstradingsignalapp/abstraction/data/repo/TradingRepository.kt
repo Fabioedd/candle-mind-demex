@@ -240,6 +240,7 @@ class TradingRepository @Inject constructor(
             var signalSentBucket: Long? = null
             var cacheFlushBucket: Long? = null
             val candidateFingerprints = mutableMapOf<CurrencyPair, String>()
+            val lastProbeAtByPair = mutableMapOf<CurrencyPair, Long>()
             val candidates = linkedMapOf<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision>()
             val scannedPairs = mutableSetOf<CurrencyPair>()
             val attemptedBacktestKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
@@ -390,6 +391,7 @@ class TradingRepository @Inject constructor(
                         signalSentBucket = null
                         cacheFlushBucket = null
                         candidateFingerprints.clear()
+                        lastProbeAtByPair.clear()
                         candidates.clear()
                         scannedPairs.clear()
                         attemptedBacktestKeys.clear()
@@ -414,6 +416,8 @@ class TradingRepository @Inject constructor(
                             val history = getCandles(pair)
                             val activeCandle = history.lastOrNull() ?: continue
                             if ((activeCandle.timestamp / intervalMs) * intervalMs != currentBucket) continue
+                            if (now - (lastProbeAtByPair[pair] ?: 0L) < 2_000L) continue
+                            lastProbeAtByPair[pair] = now
                             val fingerprint = "${activeCandle.timestamp}:${activeCandle.open}:${activeCandle.high}:${activeCandle.low}:${activeCandle.close}"
                             if (candidateFingerprints[pair] == fingerprint) continue
                             candidateFingerprints[pair] = fingerprint
