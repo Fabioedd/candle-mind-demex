@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     id("kotlin-kapt")
     id("dagger.hilt.android.plugin")
+    id("com.chaquo.python")
 }
 
 android {
@@ -18,6 +19,7 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     buildTypes {
@@ -40,6 +42,10 @@ android {
     buildFeatures {
         compose = true
     }
+}
+
+chaquopy {
+    defaultConfig { version = "3.11" }
 }
 
 dependencies {
@@ -80,7 +86,6 @@ dependencies {
 
     // HTTPS + WebSocket transport for read-only Bullx market data
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.luaj:luaj-jse:3.0.1")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     // Charts (for visualization)
