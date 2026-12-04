@@ -15,7 +15,6 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.service.BullxReadO
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.MonitoringForegroundService
-import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.SignalType
 import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimeframe
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -492,7 +491,7 @@ class TradingViewModel @Inject constructor(
                             repository.initializePair(pair)
                             BullxDiagnostics.log("Ativo disponível e adicionado à análise ${_uiState.value.selectedTimeframe.label}: ${pair.displayName}.")
                         }
-                        // Atualiza os valores do painel Lua durante o monitoramento.
+                        // Atualiza os valores do painel Python durante o monitoramento.
                         currentOpen.forEach { pair -> updatePairStatus(pair, true) }
                         _uiState.update { state ->
                             val statuses = state.pairStatuses.toMutableMap()
