@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import java.time.ZoneId
 import java.util.Locale
 import javax.inject.Inject
@@ -446,10 +447,14 @@ class TradingViewModel @Inject constructor(
         if (_uiState.value.historicalCollectionReady) return
         if (historicalCollectionJob?.isActive == true) return
 
-        val otcPairs = repository.getOpenPairs().filter { pair ->
-            pair.name.contains("OTC", ignoreCase = true) ||
-                pair.displayName.contains("OTC", ignoreCase = true)
-        }.distinctBy { it.name }
+        // Snapshot the catalog quickly; all repeated history reads happen on IO,
+        // never on the Compose/main thread.
+        val otcPairs = repository.getOpenPairs()
+            .filter { pair ->
+                pair.name.contains("OTC", ignoreCase = true) ||
+                    pair.displayName.contains("OTC", ignoreCase = true)
+            }
+            .distinctBy { it.name }
 
         if (otcPairs.isEmpty()) {
             _uiState.update {
@@ -467,79 +472,108 @@ class TradingViewModel @Inject constructor(
         }
 
         historicalCollectionJob = viewModelScope.launch {
-            val collected = linkedMapOf<String, List<Candle>>()
-            _uiState.update {
-                it.copy(
-                    historicalCollectionProgress = 0,
-                    historicalAssetsCollected = 0,
-                    historicalAssetsTotal = otcPairs.size,
-                    historicalCollectionReady = false,
-                    historicalCollectionStatus = "Lendo 210 velas M5 fechadas de ${otcPairs.size} ativos OTC...",
-                    historicalExportText = ""
-                )
-            }
-            BullxDiagnostics.log("COLETA HISTÓRICA INICIADA: ${otcPairs.size} ativos OTC; meta de 210 candles M5 fechados por ativo; vela atual excluída.")
+            try {
+                withContext(Dispatchers.IO) {
+                    val collected = linkedMapOf<String, List<Candle>>()
+                    val startedAt = System.currentTimeMillis()
+                    val maxWaitMs = 180_000L
 
-            var lastWaitingLogAt = 0L
-            while (collected.size < otcPairs.size) {
-                val now = System.currentTimeMillis()
-                val currentM5BucketStart = (now / 300_000L) * 300_000L
-
-                otcPairs.forEach { pair ->
-                    if (collected.containsKey(pair.name)) return@forEach
-                    val closedCandles = repository.getCandles(pair)
-                        .asSequence()
-                        .filter { candle -> candle.timestamp < currentM5BucketStart }
-                        .distinctBy { candle -> candle.timestamp }
-                        .sortedBy { candle -> candle.timestamp }
-                        .toList()
-                        .takeLast(210)
-
-                    if (closedCandles.size == 210) {
-                        collected[pair.name] = closedCandles
-                        BullxDiagnostics.log("COLETA HISTÓRICA: ${pair.displayName} concluído; 210/210 velas fechadas.")
+                    _uiState.update {
+                        it.copy(
+                            historicalCollectionProgress = 0,
+                            historicalAssetsCollected = 0,
+                            historicalAssetsTotal = otcPairs.size,
+                            historicalCollectionReady = false,
+                            historicalCollectionStatus = "Lendo 210 velas M5 fechadas de ${otcPairs.size} ativos OTC...",
+                            historicalExportText = ""
+                        )
                     }
-                }
+                    BullxDiagnostics.log("COLETA HISTÓRICA INICIADA: ${otcPairs.size} ativos OTC; 210 candles M5 fechados por ativo; leitura em segundo plano; vela atual excluída.")
 
-                val completed = collected.size
-                val progress = (completed * 100 / otcPairs.size).coerceIn(0, 100)
+                    var lastWaitingLogAt = 0L
+                    while (collected.size < otcPairs.size &&
+                        System.currentTimeMillis() - startedAt < maxWaitMs
+                    ) {
+                        ensureActive()
+                        val now = System.currentTimeMillis()
+                        val currentM5BucketStart = (now / 300_000L) * 300_000L
+
+                        otcPairs.forEach { pair ->
+                            ensureActive()
+                            if (collected.containsKey(pair.name)) return@forEach
+
+                            val closedCandles = repository.getCandles(pair)
+                                .asSequence()
+                                .filter { candle -> candle.timestamp < currentM5BucketStart }
+                                .distinctBy { candle -> candle.timestamp }
+                                .sortedBy { candle -> candle.timestamp }
+                                .toList()
+                                .takeLast(210)
+
+                            if (closedCandles.size == 210) {
+                                collected[pair.name] = closedCandles
+                                BullxDiagnostics.log("COLETA HISTÓRICA: ${pair.displayName} concluído; 210/210 velas fechadas.")
+                            }
+                        }
+
+                        val completed = collected.size
+                        val progress = (completed * 100 / otcPairs.size).coerceIn(0, 99)
+                        _uiState.update {
+                            it.copy(
+                                historicalCollectionProgress = progress,
+                                historicalAssetsCollected = completed,
+                                historicalAssetsTotal = otcPairs.size,
+                                historicalCollectionReady = false,
+                                historicalCollectionStatus = "Coletando: $completed/${otcPairs.size} ativos com 210 velas completas."
+                            )
+                        }
+
+                        if (completed < otcPairs.size) {
+                            if (now - lastWaitingLogAt >= 10_000L) {
+                                BullxDiagnostics.log("COLETA HISTÓRICA AGUARDANDO: ${otcPairs.size - completed} ativo(s) ainda sem 210 candles fechados.")
+                                lastWaitingLogAt = now
+                            }
+                            delay(1_000L)
+                        }
+                    }
+
+                    if (collected.size != otcPairs.size) {
+                        val missing = otcPairs.filterNot { collected.containsKey(it.name) }
+                            .joinToString(", ") { it.displayName }
+                        _uiState.update {
+                            it.copy(
+                                historicalCollectionReady = false,
+                                historicalCollectionStatus = "Leitura parcial: ${collected.size}/${otcPairs.size} ativos completos. Faltam: $missing. Reconecte para tentar novamente."
+                            )
+                        }
+                        BullxDiagnostics.log("COLETA HISTÓRICA PARCIAL: ${collected.size}/${otcPairs.size}; tempo limite de 180s atingido; não habilitando cópia incompleta.")
+                        return@withContext
+                    }
+
+                    val export = buildHistoricalCsv(collected)
+                    _uiState.update {
+                        it.copy(
+                            historicalCollectionProgress = 100,
+                            historicalAssetsCollected = otcPairs.size,
+                            historicalAssetsTotal = otcPairs.size,
+                            historicalCollectionReady = true,
+                            historicalCollectionStatus = "Concluído: ${otcPairs.size} ativos • 210 velas fechadas por ativo.",
+                            historicalExportText = export
+                        )
+                    }
+                    BullxDiagnostics.log("COLETA HISTÓRICA CONCLUÍDA: 100%; ${otcPairs.size} ativos OTC; ${otcPairs.size * 210} candles fechados; vela atual excluída. Botão COPIAR HISTÓRICO liberado.")
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                BullxDiagnostics.log("ERRO NA COLETA HISTÓRICA (sem interromper a conexão): ${error.message ?: error.javaClass.simpleName}")
                 _uiState.update {
                     it.copy(
-                        historicalCollectionProgress = progress,
-                        historicalAssetsCollected = completed,
-                        historicalAssetsTotal = otcPairs.size,
-                        historicalCollectionStatus = if (completed == otcPairs.size) {
-                            "Leitura histórica validada."
-                        } else {
-                            "Coletando histórico: $completed/${otcPairs.size} ativos completos."
-                        }
+                        historicalCollectionReady = false,
+                        historicalCollectionStatus = "Falha na leitura histórica: ${error.message ?: error.javaClass.simpleName}. A conexão e a análise continuam."
                     )
                 }
-
-                if (completed < otcPairs.size) {
-                    if (now - lastWaitingLogAt >= 10_000L) {
-                        val waiting = otcPairs.size - completed
-                        BullxDiagnostics.log("COLETA HISTÓRICA AGUARDANDO: $waiting ativo(s) ainda não forneceram 210 velas M5 fechadas.")
-                        lastWaitingLogAt = now
-                    }
-                    delay(750L)
-                }
             }
-
-            val export = withContext(Dispatchers.Default) {
-                buildHistoricalCsv(collected)
-            }
-            _uiState.update {
-                it.copy(
-                    historicalCollectionProgress = 100,
-                    historicalAssetsCollected = otcPairs.size,
-                    historicalAssetsTotal = otcPairs.size,
-                    historicalCollectionReady = true,
-                    historicalCollectionStatus = "Concluído: ${otcPairs.size} ativos • 210 velas fechadas por ativo.",
-                    historicalExportText = export
-                )
-            }
-            BullxDiagnostics.log("COLETA HISTÓRICA CONCLUÍDA: 100%; ${otcPairs.size} ativos OTC; ${otcPairs.size * 210} candles fechados; vela atual excluída. Botão COPIAR HISTÓRICO liberado.")
         }
     }
 
