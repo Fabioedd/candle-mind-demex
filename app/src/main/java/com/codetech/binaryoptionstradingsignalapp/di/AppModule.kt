@@ -37,11 +37,11 @@ object AppModule {
     fun provideTradingRepository(
         apiService: AlphaVantageService,
         simulator: MarketDataSimulator,
-        luaStrategyEngine: LuaStrategyEngine,
+        pythonStrategyEngine: PythonStrategyEngine,
         preSignalDetector: PreSignalDetector,
         backtestMemory: BacktestMemoryStore
     ): TradingRepository {
-        return TradingRepository(apiService, simulator, luaStrategyEngine, preSignalDetector, backtestMemory)
+        return TradingRepository(apiService, simulator, pythonStrategyEngine, preSignalDetector, backtestMemory)
     }
 
     @Provides
