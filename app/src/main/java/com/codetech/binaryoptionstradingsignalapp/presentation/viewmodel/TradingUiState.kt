@@ -39,6 +39,7 @@ data class TradingUiState(
     val previousSignal: TradingSignal? = null,
     val signalHistory: List<TradingSignal> = emptyList(),
     val isMonitoring: Boolean = false,
+    val isConnecting: Boolean = false,
     val error: String? = null,
     val wins: Int = 0,
     val losses: Int = 0,
@@ -268,12 +269,15 @@ class TradingViewModel @Inject constructor(
         else settingsStore.clearBullxCredentials()
         savedBullxEmail = email.trim()
         savedBullxPassword = password
+        // O monitoramento DEMEX permanece fixo em M5.
         reconnectJob?.cancel()
         reconnectJob = null
         connectionJob?.cancel()
         connectionJob = viewModelScope.launch {
             var retryDelay = 5_000L
             _uiState.update { it.copy(
+                isConnecting = true,
+                isMonitoring = false,
                 bullxStatus = "Conectando à BullX...",
                 error = null,
                 isBullxConnected = false
@@ -285,13 +289,15 @@ class TradingViewModel @Inject constructor(
                     }
                     _uiState.update { it.copy(
                         isBullxConnected = true,
-                        bullxStatus = "BullX conectada • análise M5 ativa",
+                        isConnecting = false,
+                        bullxStatus = "BullX conectada • análise M5 iniciada automaticamente",
                         openPairs = repository.getOpenPairs(),
                         closedPairs = repository.getClosedPairs(),
                         error = null
                     ) }
-                    BullxDiagnostics.log("Conexão BullX estabelecida. Etapa CONECTAR concluída: catálogo de ativos separado; scripts Lua, backtest e monitoramento permanecem parados até o usuário iniciar MONITORAMENTO.")
+                    BullxDiagnostics.log("BullX conectada; iniciando monitoramento M5 automaticamente.")
                     startAutomaticReconnect(email.trim(), password)
+                    startMonitoring(resetSession = true)
                     return@launch
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
@@ -299,6 +305,8 @@ class TradingViewModel @Inject constructor(
                     BullxDiagnostics.log("Conexão inicial falhou; nova tentativa em ${retryDelay / 1000}s: ${error.message ?: error.javaClass.simpleName}")
                     _uiState.update { it.copy(
                         isBullxConnected = false,
+                        isConnecting = true,
+                        isMonitoring = false,
                         bullxStatus = "Sem conexão • tentando novamente em ${retryDelay / 1000}s",
                         error = "Não foi possível conectar. O DEMEX continuará tentando automaticamente."
                     ) }

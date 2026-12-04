@@ -58,7 +58,24 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.Trading
 import com.codetech.binaryoptionstradingsignalapp.presentation.viewmodel.TradingViewModel
 import kotlinx.coroutines.delay
 import java.time.ZoneId
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+
+@Composable
+private fun MetricCard(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        }
+    }
+}
 
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,6 +85,14 @@ fun MainScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val connectionLogs by BullxDiagnostics.lines.collectAsState()
+    var currentClock by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            currentClock = LocalDateTime.now()
+            delay(1_000L)
+        }
+    }
+    val clockText = currentClock.format(DateTimeFormatter.ofPattern("HH:mm:ss"))
     val clipboardManager = LocalClipboardManager.current
     val rememberedBullxCredentials = remember { viewModel.loadRememberedBullxCredentials() }
     var bullxEmail by remember { mutableStateOf(rememberedBullxCredentials?.first ?: "") }
@@ -109,25 +134,25 @@ fun MainScreen(
                 fontWeight = FontWeight.Bold
             )
 
-            ScriptTelegramSettings(
-                primaryScript = uiState.primaryScript,
-                primaryEnabled = uiState.primaryScriptEnabled,
-                secondaryScript = uiState.secondaryScript,
-                secondaryEnabled = uiState.secondaryScriptEnabled,
-                telegramToken = uiState.telegramToken,
-                telegramChatId = uiState.telegramChatId,
-                telegramStatus = uiState.telegramStatus,
-                onPrimaryScriptChange = viewModel::updatePrimaryScript,
-                onPrimaryEnabledChange = viewModel::updatePrimaryEnabled,
-                onSecondaryScriptChange = viewModel::updateSecondaryScript,
-                onSecondaryEnabledChange = viewModel::updateSecondaryEnabled,
-                onTelegramTokenChange = viewModel::updateTelegramToken,
-                onTelegramChatIdChange = viewModel::updateTelegramChatId,
-                onSave = { viewModel.saveSettings() },
-                onTestTelegram = { viewModel.testTelegram() }
-            )
-
             if (!uiState.isMonitoring) {
+                ScriptTelegramSettings(
+                    primaryScript = uiState.primaryScript,
+                    primaryEnabled = uiState.primaryScriptEnabled,
+                    secondaryScript = uiState.secondaryScript,
+                    secondaryEnabled = uiState.secondaryScriptEnabled,
+                    telegramToken = uiState.telegramToken,
+                    telegramChatId = uiState.telegramChatId,
+                    telegramStatus = uiState.telegramStatus,
+                    onPrimaryScriptChange = viewModel::updatePrimaryScript,
+                    onPrimaryEnabledChange = viewModel::updatePrimaryEnabled,
+                    onSecondaryScriptChange = viewModel::updateSecondaryScript,
+                    onSecondaryEnabledChange = viewModel::updateSecondaryEnabled,
+                    onTelegramTokenChange = viewModel::updateTelegramToken,
+                    onTelegramChatIdChange = viewModel::updateTelegramChatId,
+                    onSave = { viewModel.saveSettings() },
+                    onTestTelegram = { viewModel.testTelegram() }
+                )
+
                 // No asset picker or confidence threshold: Bullx catalog and strategy decide automatically.
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -256,6 +281,58 @@ fun MainScreen(
                 }
 
 
+
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text("CICLO M5", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Text("Pré-sinais antecipados", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            clockText,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                val totalResults = uiState.wins + uiState.losses
+                val accuracy = if (totalResults > 0) uiState.wins * 100.0 / totalResults else 0.0
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MetricCard("ATIVOS", uiState.openPairs.size.toString(), Modifier.weight(1f))
+                    MetricCard("VITÓRIAS", uiState.wins.toString(), Modifier.weight(1f))
+                    MetricCard("DERROTAS", uiState.losses.toString(), Modifier.weight(1f))
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("ASSERTIVIDADE", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            String.format(java.util.Locale.US, "%.1f%%", accuracy),
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
 
                 // Dois sinais do mesmo tamanho: o anterior à esquerda e o mais novo à direita.
                 if (uiState.previousSignal != null || uiState.currentSignal != null) {
