@@ -2,6 +2,7 @@ package com.codetech.binaryoptionstradingsignalapp.di
 
 import android.content.Context
 import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PreSignalDetector
+import com.codetech.binaryoptionstradingsignalapp.abstraction.domain.PythonStrategyEngine
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AppSettingsStore
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.TelegramNotifier
 import com.codetech.binaryoptionstradingsignalapp.abstraction.service.AlphaVantageService
