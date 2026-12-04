@@ -149,6 +149,13 @@ class TradingViewModel @Inject constructor(
             _uiState.update { it.copy(error = "O script está ativo, mas o código Python está vazio.") }
             return
         }
+        if (state.primaryScriptEnabled) {
+            val validationError = repository.validateStrategy(state.primaryScript)
+            if (validationError != null) {
+                _uiState.update { it.copy(error = "Script Python inválido: $validationError") }
+                return
+            }
+        }
         settingsStore.saveScripts(state.primaryScript, state.primaryScriptEnabled, "", false)
         settingsStore.saveTelegram(state.telegramToken, state.telegramChatId)
         repository.configureStrategies(state.primaryScript, state.primaryScriptEnabled, "", false)
