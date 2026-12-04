@@ -11,6 +11,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONArray
 import org.json.JSONObject
 import javax.inject.Inject
+import javax.inject.Singleton
 import kotlin.math.min
 
 data class StrategyDecision(
@@ -33,10 +34,11 @@ data class StrategyBacktest(
  * Strategy contract: def analyze(candles: list[dict]) -> dict.
  * Pre-signal anticipation remains native to the APK.
  */
+@Singleton
 class PythonStrategyEngine @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    private val executionLock = Any()
+    companion object { private val executionLock = Any() }
 
     private fun pythonModule() = synchronized(executionLock) {
         if (!Python.isStarted()) Python.start(AndroidPlatform(context))
