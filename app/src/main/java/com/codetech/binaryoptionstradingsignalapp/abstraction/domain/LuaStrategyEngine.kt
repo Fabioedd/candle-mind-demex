@@ -206,7 +206,7 @@ class LuaStrategyEngine {
         val candidates = mutableListOf<Pair<Double, LuaDecision>>()
         for (step in -2..2) {
             if (step == 0) continue
-            val simulatedClose = current.close + maxDistance * step / 4.0
+            val simulatedClose = current.close + maxDistance * step / 2.0
             if (!simulatedClose.isFinite() || simulatedClose <= 0.0) continue
 
             val simulatedCandle = current.copy(
