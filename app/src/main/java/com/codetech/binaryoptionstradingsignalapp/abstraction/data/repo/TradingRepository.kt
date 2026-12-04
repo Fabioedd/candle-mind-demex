@@ -75,6 +75,13 @@ class TradingRepository @Inject constructor(
         secondaryScriptEnabled = secondaryEnabled
     }
 
+    fun validateStrategy(script: String): String? = runCatching {
+        pythonStrategyEngine.validate(script)
+        null
+    }.getOrElse { error ->
+        error.message ?: "O script Python não passou na validação."
+    }
+
     fun completePendingSignal(signal: TradingSignal) {
         val key = "${signal.pair.name}|${signal.type}|${signal.entryTime}"
         synchronized(pendingSignalExpiries) { pendingSignalExpiries.remove(key) }
