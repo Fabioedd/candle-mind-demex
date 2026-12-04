@@ -277,21 +277,20 @@ class TradingRepository @Inject constructor(
                 )
                 val job = launch(Dispatchers.Default) {
                     try {
-                        val closedHistory = getCandles(pair).dropLast(1)
-                        if (closedHistory.size < 100) {
-                            BullxDiagnostics.log("BACKTEST NÃO EXECUTADO: histórico insuficiente para ${pair.displayName}.")
+                        // Backtest usa exatamente até 210 candles fechados por ativo.
+                        // Os primeiros 100 dão aquecimento aos indicadores; os demais formam a amostra testada.
+                        val closedHistory = getCandles(pair).dropLast(1).takeLast(210)
+                        if (closedHistory.size < 210) {
+                            BullxDiagnostics.log("BACKTEST NÃO EXECUTADO: são necessários 210 candles fechados para ${pair.displayName}; disponíveis=${closedHistory.size}.")
                             return@launch
                         }
                         val outcome = runCatching {
                             pythonStrategyEngine.backtest(
                                 closedCandles = closedHistory,
                                 targetType = decision.type,
-                                primaryScript = scriptSnapshot,
-                                primaryEnabled = scriptEnabledSnapshot,
-                                secondaryScript = "",
-                                secondaryEnabled = false,
+                                script = scriptSnapshot,
                                 minimumTrades = 10,
-                                maximumSamples = 120,
+                                maximumSamples = 109,
                                 shouldContinue = {
                                     bullxConnected && activeBucket == currentBucket &&
                                         currentBucket + intervalMs - System.currentTimeMillis() > 40_000L
