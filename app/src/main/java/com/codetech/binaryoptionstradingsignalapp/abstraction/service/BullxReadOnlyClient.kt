@@ -75,8 +75,8 @@ class BullxReadOnlyClient(
     private val subscribedAssetIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
     companion object {
-        private const val MAX_ASSETS = 70
-        private const val HISTORY_CANDLES = 412
+        private const val MAX_AVAILABLE_ASSETS = 80
+        private const val HISTORY_CANDLES = 250
         private val ISO_CURRENCIES = setOf("USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "CNY", "HKD", "SGD", "SEK", "NOK", "DKK", "MXN", "ZAR", "TRY", "PLN", "CZK", "HUF", "ILS", "THB", "MYR", "IDR", "PHP")
         private fun isCurrencyPair(code: String): Boolean {
             val normalized = code.uppercase().filter { it.isLetter() }.removeSuffix("OTC")
@@ -313,19 +313,16 @@ class BullxReadOnlyClient(
                 }
             }
         }
-        // One shared cap of 70 assets across available and unavailable instruments.
-        // Available forex pairs are first, followed by closed forex pairs, then other markets.
-        val selected = (open.values + closed.values)
+        // O limite de 80 vale somente para ativos disponíveis. Os indisponíveis
+        // são separados à parte e não consomem vagas nem impedem a carga dos abertos.
+        val selectedOpen = open.values
             .distinctBy { it.activeId }
             .sortedWith(
-                compareByDescending<MarketAsset> { it.isOpen && isCurrencyPair(it.code) }
-                    .thenByDescending { isCurrencyPair(it.code) }
-                    .thenByDescending { it.isOpen }
+                compareByDescending<MarketAsset> { isCurrencyPair(it.code) }
                     .thenBy { it.activeId }
             )
-            .take(MAX_ASSETS)
-        val selectedOpen = selected.filter { it.isOpen }
-        val selectedClosed = selected.filterNot { it.isOpen }
+            .take(MAX_AVAILABLE_ASSETS)
+        val selectedClosed = closed.values.distinctBy { it.activeId }
         open.clear()
         closed.clear()
         selectedOpen.forEach { open[it.activeId] = it }
