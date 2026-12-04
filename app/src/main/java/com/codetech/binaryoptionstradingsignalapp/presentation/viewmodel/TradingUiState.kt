@@ -39,6 +39,7 @@ data class TradingUiState(
     val previousSignal: TradingSignal? = null,
     val signalHistory: List<TradingSignal> = emptyList(),
     val isMonitoring: Boolean = false,
+    val isConnecting: Boolean = false,
     val error: String? = null,
     val wins: Int = 0,
     val losses: Int = 0,
@@ -268,16 +269,13 @@ class TradingViewModel @Inject constructor(
         else settingsStore.clearBullxCredentials()
         savedBullxEmail = email.trim()
         savedBullxPassword = password
-        val timeframe = _uiState.value.selectedTimeframe
-        settingsStore.saveTimeframe(timeframe)
-        repository.configureTimeframe(timeframe)
+        // O monitoramento DEMEX permanece fixo em M5.
         reconnectJob?.cancel()
         reconnectJob = null
         connectionJob?.cancel()
         connectionJob = viewModelScope.launch {
             var retryDelay = 5_000L
             _uiState.update { it.copy(
-                selectedTimeframe = timeframe,
                 isConnecting = true,
                 isMonitoring = false,
                 bullxStatus = "Conectando à BullX...",
@@ -292,12 +290,12 @@ class TradingViewModel @Inject constructor(
                     _uiState.update { it.copy(
                         isBullxConnected = true,
                         isConnecting = false,
-                        bullxStatus = "BullX conectada • análise ${timeframe.label} iniciada automaticamente",
+                        bullxStatus = "BullX conectada • análise M5 iniciada automaticamente",
                         openPairs = repository.getOpenPairs(),
                         closedPairs = repository.getClosedPairs(),
                         error = null
                     ) }
-                    BullxDiagnostics.log("BullX conectada; iniciando monitoramento ${timeframe.label} automaticamente.")
+                    BullxDiagnostics.log("BullX conectada; iniciando monitoramento M5 automaticamente.")
                     startAutomaticReconnect(email.trim(), password)
                     startMonitoring(resetSession = true)
                     return@launch
