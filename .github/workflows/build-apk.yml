@@ -1,14 +1,14 @@
 name: Build APK
 # Build and publish only the installable debug APK. Do not create a separate unsigned Release artifact.
-# CI validation for the current DEMEX M5/M15 backtest and immediate-delivery implementation.
-# Validate the 90s-to-60s pre-signal scan and 30s delivery window.
+# CI validation for the DEMEX M5-only pre-signal, backtest and immediate-delivery implementation.
+# Validate the 210s-to-40s pre-signal scan and 40s delivery window.
 
 on:
   workflow_dispatch:
   pull_request:
     branches: [ main ]
   push:
-    branches: [ main, master, 'feature/bullx-readonly-connection', 'feature/foreground-monitoring-and-apk-optimization', 'feature/m5-preanalysis-backtest-ranking', 'feature/demex-m5-m15-70-assets' ]
+    branches: [ main, master, 'feature/bullx-readonly-connection', 'feature/foreground-monitoring-and-apk-optimization', 'feature/m5-preanalysis-backtest-ranking', 'feature/demex-m5-m15-70-assets', 'demex-m5-analysis-ui-20261203' ]
 
 permissions:
   contents: read
