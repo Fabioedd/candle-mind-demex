@@ -325,6 +325,7 @@ class TradingRepository @Inject constructor(
                             backtestMemory.put(entry)
                             _backtestRanking.value = completedBacktests.values
                                 .sortedWith(compareByDescending<BacktestMemoryStore.Entry> { it.accuracy }.thenByDescending { it.trades })
+                                .take(5)
                                 .map { item ->
                                     com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.BacktestRankingItem(
                                         pairName = item.pairName,
