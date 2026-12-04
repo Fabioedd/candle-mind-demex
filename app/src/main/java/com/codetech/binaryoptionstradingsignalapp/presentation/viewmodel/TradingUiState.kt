@@ -274,6 +274,14 @@ class TradingViewModel @Inject constructor(
                     _uiState.update { it.copy(losses = total) }
                 }
                 repository.completePendingSignal(signal)
+                val signalKey = "${signal.pair.name}-${signal.type}-${signal.entryTime}"
+                _uiState.update { state ->
+                    state.copy(signalHistory = state.signalHistory.map { archived ->
+                        if ("${archived.pair.name}-${archived.type}-${archived.entryTime}" == signalKey) {
+                            archived.copy(isWin = isWin)
+                        } else archived
+                    })
+                }
                 val currentWins = statsPrefs.getInt("wins", 0)
                 val currentLosses = statsPrefs.getInt("losses", 0)
                 val settled = currentWins + currentLosses
