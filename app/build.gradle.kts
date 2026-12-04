@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     id("kotlin-kapt")
     id("dagger.hilt.android.plugin")
+    id("com.chaquo.python")
 }
 
 android {
@@ -18,6 +19,9 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+        }
     }
 
     buildTypes {
@@ -42,8 +46,13 @@ android {
     }
 }
 
-dependencies {
+chaquopy {
+    defaultConfig {
+        version = "3.11"
+    }
+}
 
+dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
@@ -60,29 +69,15 @@ dependencies {
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
     implementation("androidx.compose.material:material-icons-extended")
-    // Navigation
     implementation("androidx.navigation:navigation-compose:2.7.5")
-
-    // ViewModel
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.6.2")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.6.2")
-
-    // Hilt
     implementation("com.google.dagger:hilt-android:2.48")
     kapt("com.google.dagger:hilt-compiler:2.48")
     implementation("androidx.hilt:hilt-navigation-compose:1.1.0")
-
-    // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
-
-    // DataStore
     implementation("androidx.datastore:datastore-preferences:1.0.0")
-
-    // HTTPS + WebSocket transport for read-only Bullx market data
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.luaj:luaj-jse:3.0.1")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
-
-    // Charts (for visualization)
     implementation("com.github.PhilJay:MPAndroidChart:v3.1.0")
 }
