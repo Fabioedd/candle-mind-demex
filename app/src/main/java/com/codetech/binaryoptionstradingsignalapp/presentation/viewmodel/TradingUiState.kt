@@ -566,7 +566,7 @@ class TradingViewModel @Inject constructor(
                     .append(String.format(Locale.US, "%.10f", candle.totalRange)).append(',')
                     .append(direction).append(',')
                     .append(if (candle.volume > 0.0) String.format(Locale.US, "%.4f", candle.volume) else "")
-                    .append('\\n')
+                    .append('\n')
             }
         }
         return output.toString()
