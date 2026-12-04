@@ -91,3 +91,9 @@ It does **not** provide financial advice or guarantee trading outcomes.
 
 ## ⭐ If you like this project
 Give it a ⭐
+
+## 🐍 Python strategy scripts
+
+The Android APK now embeds Python 3.11 through Chaquopy. The strategy editor accepts Python code only. Each strategy must define `analyze(candles)` and return a dictionary containing `signal` with `CALL`, `PUT`, or `NONE`. Each candle is a dictionary with `open`, `high`, `low`, `close`, `timestamp`, and `volume`.
+
+The APK remains responsible for M5 monitoring, native pre-signal detection, historical backtesting, asset ranking, and Telegram delivery. See [the Python strategy contract](docs/PYTHON_PANEL_CONTRACT.md) for the complete interface.
