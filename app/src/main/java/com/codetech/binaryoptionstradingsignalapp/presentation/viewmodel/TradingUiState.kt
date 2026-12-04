@@ -39,6 +39,7 @@ data class TradingUiState(
     val pairStatuses: Map<CurrencyPair, PairStatus> = emptyMap(),
     val currentSignal: TradingSignal? = null,
     val previousSignal: TradingSignal? = null,
+    val activeSignals: List<TradingSignal> = emptyList(),
     val signalHistory: List<TradingSignal> = emptyList(),
     val isMonitoring: Boolean = false,
     val error: String? = null,
@@ -537,17 +538,19 @@ class TradingViewModel @Inject constructor(
         resultJobs.clear()
         trackedSignals.clear()
         repository.resetSessionSignals()
+        statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).apply()
         _uiState.update { it.copy(
             currentSignal = null,
             previousSignal = null,
+            activeSignals = emptyList(),
             signalHistory = emptyList(),
-            wins = statsPrefs.getInt("wins", 0),
-            losses = statsPrefs.getInt("losses", 0),
+            wins = 0,
+            losses = 0,
             pendingResults = 0,
             pairStatuses = emptyMap(),
             error = null
         ) }
-        BullxDiagnostics.log("NOVA SESSÃO DE ANÁLISE: histórico de sinais reiniciado; placar acumulado preservado; candles e scripts preservados.")
+        BullxDiagnostics.log("NOVA SESSÃO DE ANÁLISE: placar e cartões ativos zerados; candles e scripts preservados.")
     }
 
     // Stop monitoring all pairs
@@ -592,11 +595,16 @@ class TradingViewModel @Inject constructor(
                 lastSignal = signal
             )
             if (validSignal) {
-                // O sinal que estava à direita passa para a esquerda; o novo ocupa a direita.
+                val signalKey = "${signal.pair.name}-${signal.type}-${signal.entryTime}"
+                val alreadyVisible = state.activeSignals.any {
+                    "${it.pair.name}-${it.type}-${it.entryTime}" == signalKey
+                }
+                val active = if (alreadyVisible) state.activeSignals else listOf(signal) + state.activeSignals
                 state.copy(
                     pairStatuses = newStatuses,
-                    previousSignal = state.currentSignal ?: state.previousSignal,
-                    currentSignal = signal
+                    activeSignals = active,
+                    currentSignal = active.firstOrNull(),
+                    previousSignal = active.getOrNull(1)
                 )
             } else {
                 state.copy(pairStatuses = newStatuses)
@@ -615,29 +623,21 @@ class TradingViewModel @Inject constructor(
                     "${it.pair.name}-${it.type}-${it.entryTime}" == key
                 }) state.signalHistory else (listOf(signal) + state.signalHistory).take(maxSignalHistory)
 
-            when {
-                state.previousSignal?.let {
-                    "${it.pair.name}-${it.type}-${it.entryTime}" == key
-                } == true -> state.copy(
-                    previousSignal = state.currentSignal,
-                    currentSignal = null,
-                    signalHistory = history
-                )
-                state.currentSignal?.let {
-                    "${it.pair.name}-${it.type}-${it.entryTime}" == key
-                } == true -> state.copy(
-                    currentSignal = state.previousSignal,
-                    previousSignal = null,
-                    signalHistory = history
-                )
-                else -> state.copy(signalHistory = history)
+            val active = state.activeSignals.filterNot {
+                "${it.pair.name}-${it.type}-${it.entryTime}" == key
             }
+            state.copy(
+                activeSignals = active,
+                currentSignal = active.firstOrNull(),
+                previousSignal = active.getOrNull(1),
+                signalHistory = history
+            )
         }
     }
     
     // Dismiss current signal
     fun dismissSignal() {
-        _uiState.update { it.copy(currentSignal = null) }
+        // Sinais ativos só saem da tela quando o prazo de expiração termina.
     }
     
     // Clear error
