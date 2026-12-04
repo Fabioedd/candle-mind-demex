@@ -281,7 +281,7 @@ class TradingRepository @Inject constructor(
                                 primaryEnabled = scriptEnabledSnapshot,
                                 secondaryScript = "",
                                 secondaryEnabled = false,
-                                minimumTrades = 10,
+                                minimumTrades = 1,
                                 maximumSamples = 120,
                                 shouldContinue = {
                                     bullxConnected && activeBucket == currentBucket &&
@@ -453,9 +453,22 @@ class TradingRepository @Inject constructor(
                         backtestJobs.values.toList().forEach { it.cancel() }
                         backtestJobs.clear()
 
-                        val rankedCandidates = candidates.entries.mapNotNull { (pair, decision) ->
+                        // A seleção usa TODOS os backtests concluídos neste ciclo M5,
+                        // sem depender de a última varredura ainda manter o pré-sinal no mapa
+                        // temporário de candidatos. A confirmação Lua é refeita logo abaixo.
+                        val rankedCandidates = completedBacktests.values.mapNotNull { entry ->
+                            val pair = openPairs.firstOrNull { it.name == entry.pairName }
+                                ?: return@mapNotNull null
                             if (pair !in availablePairs) return@mapNotNull null
-                            val entry = completedBacktests[backtestKey(pair, decision.type)] ?: return@mapNotNull null
+                            val direction = runCatching { SignalType.valueOf(entry.direction) }.getOrNull()
+                                ?: return@mapNotNull null
+                            val decision = candidates[pair]?.takeIf { it.type == direction }
+                                ?: com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision(
+                                    type = direction,
+                                    confidence = entry.accuracy.toInt().coerceIn(1, 100),
+                                    reason = "Pré-sinal reavaliado pela lógica do script Lua",
+                                    panel = null
+                                )
                             Triple(pair, decision, entry)
                         }.sortedWith(
                             compareByDescending<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.LuaDecision, BacktestMemoryStore.Entry>> { it.third.accuracy }
