@@ -311,7 +311,7 @@ fun MainScreen(
                     ) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("CLASSIFICAÇÃO DO BACKTEST", fontWeight = FontWeight.Bold)
-                            uiState.backtestRanking.sortedByDescending { it.accuracy }.forEachIndexed { index, item ->
+                            uiState.backtestRanking.sortedByDescending { it.accuracy }.take(5).forEachIndexed { index, item ->
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text("${uiState.openPairs.firstOrNull { it.name == item.pairName }?.displayName ?: item.pairName.replace('_', ' ')}", fontWeight = FontWeight.SemiBold)
                                     Text(String.format(java.util.Locale.US, "%.1f%%", item.accuracy), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
