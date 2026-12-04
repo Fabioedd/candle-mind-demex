@@ -43,15 +43,15 @@ fun ScriptTelegramSettings(
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Text("ESTRATÉGIA LUA", style = MaterialTheme.typography.titleMedium)
-            Text("Configure e ative o Script 1. O backtest histórico será responsável pela porcentagem de assertividade enviada.")
+            Text("Configure um único script Lua. O backtest histórico calcula a porcentagem de assertividade enviada.")
             TabRow(selectedTabIndex = selectedTab) {
-                Tab(selectedTab == 0, { selectedTab = 0 }, text = { Text("SCRIPT 1") })
+                Tab(selectedTab == 0, { selectedTab = 0 }, text = { Text("SCRIPT") })
                 Tab(selectedTab == 1, { selectedTab = 1 }, text = { Text("TELEGRAM") })
             }
             if (selectedTab == 0) {
                 Row {
                     androidx.compose.material3.Checkbox(primaryEnabled, onPrimaryEnabledChange)
-                    Text("Ativar Script 1", Modifier.padding(top = 12.dp))
+                    Text("Ativar script único", Modifier.padding(top = 12.dp))
                 }
                 OutlinedTextField(
                     value = primaryScript,
