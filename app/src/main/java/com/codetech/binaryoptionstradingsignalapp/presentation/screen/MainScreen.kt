@@ -61,6 +61,22 @@ import java.time.ZoneId
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+@Composable
+private fun MetricCard(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
 @RequiresApi(Build.VERSION_CODES.O)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,25 +134,25 @@ fun MainScreen(
                 fontWeight = FontWeight.Bold
             )
 
-            ScriptTelegramSettings(
-                primaryScript = uiState.primaryScript,
-                primaryEnabled = uiState.primaryScriptEnabled,
-                secondaryScript = uiState.secondaryScript,
-                secondaryEnabled = uiState.secondaryScriptEnabled,
-                telegramToken = uiState.telegramToken,
-                telegramChatId = uiState.telegramChatId,
-                telegramStatus = uiState.telegramStatus,
-                onPrimaryScriptChange = viewModel::updatePrimaryScript,
-                onPrimaryEnabledChange = viewModel::updatePrimaryEnabled,
-                onSecondaryScriptChange = viewModel::updateSecondaryScript,
-                onSecondaryEnabledChange = viewModel::updateSecondaryEnabled,
-                onTelegramTokenChange = viewModel::updateTelegramToken,
-                onTelegramChatIdChange = viewModel::updateTelegramChatId,
-                onSave = { viewModel.saveSettings() },
-                onTestTelegram = { viewModel.testTelegram() }
-            )
-
             if (!uiState.isMonitoring) {
+                ScriptTelegramSettings(
+                    primaryScript = uiState.primaryScript,
+                    primaryEnabled = uiState.primaryScriptEnabled,
+                    secondaryScript = uiState.secondaryScript,
+                    secondaryEnabled = uiState.secondaryScriptEnabled,
+                    telegramToken = uiState.telegramToken,
+                    telegramChatId = uiState.telegramChatId,
+                    telegramStatus = uiState.telegramStatus,
+                    onPrimaryScriptChange = viewModel::updatePrimaryScript,
+                    onPrimaryEnabledChange = viewModel::updatePrimaryEnabled,
+                    onSecondaryScriptChange = viewModel::updateSecondaryScript,
+                    onSecondaryEnabledChange = viewModel::updateSecondaryEnabled,
+                    onTelegramTokenChange = viewModel::updateTelegramToken,
+                    onTelegramChatIdChange = viewModel::updateTelegramChatId,
+                    onSave = { viewModel.saveSettings() },
+                    onTestTelegram = { viewModel.testTelegram() }
+                )
+
                 // No asset picker or confidence threshold: Bullx catalog and strategy decide automatically.
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -270,33 +286,50 @@ fun MainScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("RELÓGIO", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                clockText,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text("CICLO M5", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Text("Pré-sinais antecipados", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text(
-                            "PAINEL DE BUSCA • PRÉ-SINAL • BACKTEST",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (connectionLogs.isEmpty()) "Aguardando os registros da varredura M5."
-                                else connectionLogs.takeLast(8).joinToString("\n"),
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 112.dp).verticalScroll(rememberScrollState()),
+                            clockText,
+                            style = MaterialTheme.typography.titleLarge,
                             fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                val totalResults = uiState.wins + uiState.losses
+                val accuracy = if (totalResults > 0) uiState.wins * 100.0 / totalResults else 0.0
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MetricCard("ATIVOS", uiState.openPairs.size.toString(), Modifier.weight(1f))
+                    MetricCard("VITÓRIAS", uiState.wins.toString(), Modifier.weight(1f))
+                    MetricCard("DERROTAS", uiState.losses.toString(), Modifier.weight(1f))
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("ASSERTIVIDADE", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            String.format(java.util.Locale.US, "%.1f%%", accuracy),
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
