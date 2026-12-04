@@ -8,6 +8,7 @@ import com.codetech.binaryoptionstradingsignalapp.abstraction.enums.TradingTimef
 class AppSettingsStore(context: Context) {
     private val app = context.applicationContext
     private val scripts = app.getSharedPreferences("demex_python_scripts", Context.MODE_PRIVATE)
+    private val legacyScripts = app.getSharedPreferences("demex_lua_scripts", Context.MODE_PRIVATE)
     private val secrets by lazy {
         val key = MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
         EncryptedSharedPreferences.create(
@@ -17,7 +18,10 @@ class AppSettingsStore(context: Context) {
         )
     }
     fun loadPrimaryScript(): String {
-        val saved = scripts.getString("primary_script", "") ?: ""
+        val stored = scripts.getString("primary_script", null)
+        val saved = stored ?: (legacyScripts.getString("primary_script", "") ?: "").also { legacy ->
+            if (legacy.isNotBlank()) scripts.edit().putString("primary_script", legacy).apply()
+        }
         // Remove somente a antiga estratégia padrão conhecida, sem apagar scripts personalizados.
         val isLegacyDefault = saved.contains("EMA50/200 alinhadas") &&
             saved.contains("local function adx(c,p)") &&
@@ -29,7 +33,7 @@ class AppSettingsStore(context: Context) {
         return saved
     }
     fun loadSecondaryScript(): String = scripts.getString("secondary_script", "") ?: ""
-    fun isPrimaryEnabled(): Boolean = scripts.getBoolean("primary_enabled", false)
+    fun isPrimaryEnabled(): Boolean = scripts.getBoolean("primary_enabled", legacyScripts.getBoolean("primary_enabled", false))
     fun isSecondaryEnabled(): Boolean = scripts.getBoolean("secondary_enabled", false)
     fun saveScripts(primary: String, primaryEnabled: Boolean, secondary: String, secondaryEnabled: Boolean) {
         scripts.edit().putString("primary_script", primary).putBoolean("primary_enabled", primaryEnabled)
