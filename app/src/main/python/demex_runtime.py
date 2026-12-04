@@ -1,13 +1,12 @@
-"""Small Python runtime bridge for DEMEX user strategies.
+"""Python runtime bridge for DEMEX user strategies.
 
-Required strategy API:
+Required API:
     NAME = "My strategy"  # optional
     def analyze(candles):
-        # candles is a chronological list of dictionaries with
-        # open, high, low, close, timestamp and volume.
         return {"signal": "CALL" | "PUT" | "NONE",
                 "confidence": 0..100, "reason": "..."}
-Optional panel API:
+
+Optional dynamic panel:
     def panel(candles):
         return {"name": "...", "indicators": [...], "rules": [...], "status": "..."}
 """
@@ -17,8 +16,10 @@ import json
 import math
 import statistics
 
-
-_ALLOWED_IMPORTS = {"math", "statistics"}
+_ALLOWED_IMPORTS = {
+    "math", "statistics", "collections", "itertools", "functools",
+    "datetime", "decimal", "fractions", "re", "operator", "bisect", "heapq",
+}
 
 
 def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
@@ -34,7 +35,8 @@ _SAFE_BUILTINS = {
     "range": range, "reversed": reversed, "round": round, "set": set,
     "sorted": sorted, "str": str, "sum": sum, "tuple": tuple, "zip": zip,
     "Exception": Exception, "ValueError": ValueError, "TypeError": TypeError,
-    "RuntimeError": RuntimeError, "print": print, "isinstance": isinstance, "callable": callable,
+    "RuntimeError": RuntimeError, "print": print, "isinstance": isinstance,
+    "callable": callable, "hasattr": hasattr, "getattr": getattr,
     "iter": iter, "next": next, "divmod": divmod, "pow": pow, "format": format,
     "__import__": _safe_import,
     "object": object, "property": property, "staticmethod": staticmethod,
@@ -47,20 +49,32 @@ def _compile_strategy(source):
     return compile(source, "<demex-python-strategy>", "exec")
 
 
-def execute_strategy(source, candles_json):
-    candles = json.loads(candles_json)
-    if not isinstance(candles, list) or not candles:
-        raise ValueError("A lista de candles está vazia ou inválida.")
+def _load_strategy(source):
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("O script Python está vazio.")
     namespace = {
         "__builtins__": _SAFE_BUILTINS,
+        "__name__": "__demex_strategy__",
         "math": math,
         "statistics": statistics,
     }
     exec(_compile_strategy(source), namespace, namespace)
-    analyze = namespace.get("analyze")
-    if not callable(analyze):
+    if not callable(namespace.get("analyze")):
         raise ValueError("O script precisa declarar def analyze(candles).")
-    result = analyze(candles)
+    return namespace
+
+
+def validate_strategy(source):
+    _load_strategy(source)
+    return True
+
+
+def execute_strategy(source, candles_json):
+    candles = json.loads(candles_json)
+    if not isinstance(candles, list) or not candles:
+        raise ValueError("A lista de candles está vazia ou inválida.")
+    namespace = _load_strategy(source)
+    result = namespace["analyze"](candles)
     if not isinstance(result, dict):
         raise TypeError("analyze(candles) precisa retornar um dicionário.")
     signal = str(result.get("signal", "NONE")).upper()
@@ -81,7 +95,6 @@ def execute_strategy(source, candles_json):
     if not isinstance(panel, dict):
         panel = namespace.get("metadata") if isinstance(namespace.get("metadata"), dict) else None
     if panel is not None:
-        # JSON round-trip validates that the panel contains serializable values.
         panel = json.loads(json.dumps(panel, allow_nan=False))
     name = str(namespace.get("NAME") or namespace.get("VERSION") or "Script Python")
     return json.dumps(
