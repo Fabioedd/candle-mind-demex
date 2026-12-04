@@ -54,7 +54,7 @@ class DemexPythonRuntimeTests(unittest.TestCase):
                 "timestamp": i * 300000,
                 "volume": 0.0,
             })
-        source = "def analyze(candles):\\n    return {'signal': 'CALL'}\\n"
+        source = "def analyze(candles):\n    return {'signal': 'CALL'}\n"
         result = json.loads(backtest_strategy(source, json.dumps(candles), "CALL", 1, 5))
         self.assertFalse(result["insufficient"])
         self.assertEqual(result["trades"], 5)
