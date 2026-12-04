@@ -264,7 +264,7 @@ fun MainScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "${uiState.openPairs.size} disponíveis • ${uiState.closedPairs.size} indisponíveis • catálogo dinâmico • ${uiState.selectedTimeframe.label}",
+                            "Análise M5 • reconexão automática",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -277,24 +277,6 @@ fun MainScreen(
                 }
 
 
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                        Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${uiState.openPairs.size}", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            Text("DISPONÍVEIS", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                        Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${uiState.closedPairs.size}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                            Text("INDISPONÍVEIS", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
