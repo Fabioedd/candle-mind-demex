@@ -42,23 +42,32 @@ fun ScriptTelegramSettings(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            Text("ESTRATÉGIA LUA", style = MaterialTheme.typography.titleMedium)
-            Text("Configure um único script Lua. O backtest histórico calcula a porcentagem de assertividade enviada.")
+            Text("ESTRATÉGIA PYTHON", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "O DEMEX executa somente scripts Python (.py). O backtest histórico usa a mesma função analyze(candles) da estratégia."
+            )
             TabRow(selectedTabIndex = selectedTab) {
-                Tab(selectedTab == 0, { selectedTab = 0 }, text = { Text("SCRIPT") })
+                Tab(selectedTab == 0, { selectedTab = 0 }, text = { Text("SCRIPT PYTHON") })
                 Tab(selectedTab == 1, { selectedTab = 1 }, text = { Text("TELEGRAM") })
             }
             if (selectedTab == 0) {
                 Row {
                     androidx.compose.material3.Checkbox(primaryEnabled, onPrimaryEnabledChange)
-                    Text("Ativar script único", Modifier.padding(top = 12.dp))
+                    Text("Ativar script Python", Modifier.padding(top = 12.dp))
                 }
                 OutlinedTextField(
                     value = primaryScript,
                     onValueChange = onPrimaryScriptChange,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
-                    label = { Text("Código Lua — estratégia principal") },
+                    label = { Text("Código Python (.py) — estratégia principal") },
+                    supportingText = {
+                        Text("Obrigatório: def analyze(candles): return {'signal': 'CALL'/'PUT'/'NONE', 'reason': '...'}")
+                    },
                     minLines = 10
+                )
+                Text(
+                    "Cada candle chega como um dicionário com open, high, low, close, timestamp e volume. O pré-sinal continua sendo calculado pelo próprio APK.",
+                    style = MaterialTheme.typography.bodySmall
                 )
             } else {
                 OutlinedTextField(
