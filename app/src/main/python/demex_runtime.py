@@ -18,7 +18,7 @@ import statistics
 
 _ALLOWED_IMPORTS = {
     "math", "statistics", "collections", "itertools", "functools",
-    "datetime", "decimal", "fractions", "re", "operator", "bisect", "heapq",
+    "datetime", "decimal", "fractions", "re", "operator", "bisect", "heapq", "typing",
 }
 
 
@@ -39,7 +39,7 @@ _SAFE_BUILTINS = {
     "callable": callable, "hasattr": hasattr, "getattr": getattr,
     "iter": iter, "next": next, "divmod": divmod, "pow": pow, "format": format,
     "__import__": _safe_import,
-    "object": object, "property": property, "staticmethod": staticmethod,
+    "object": object, "type": type, "__build_class__": builtins.__build_class__, "property": property, "staticmethod": staticmethod,
     "classmethod": classmethod, "super": super,
 }
 
@@ -59,8 +59,31 @@ def _load_strategy(source):
         "statistics": statistics,
     }
     exec(_compile_strategy(source), namespace, namespace)
-    if not callable(namespace.get("analyze")):
-        raise ValueError("O script precisa declarar def analyze(candles).")
+    analyze = namespace.get("analyze")
+    if not callable(analyze):
+        demex = namespace.get("DEMEX")
+        if isinstance(demex, type):
+            try:
+                demex = demex()
+            except Exception:
+                pass
+        if isinstance(demex, dict):
+            analyze = demex.get("analyze")
+        elif demex is not None:
+            analyze = getattr(demex, "analyze", None)
+    if not callable(analyze):
+        named = [
+            value for name, value in namespace.items()
+            if name.startswith("DEMEX_") and callable(value)
+        ]
+        if len(named) == 1:
+            analyze = named[0]
+    if not callable(analyze):
+        raise ValueError(
+            "O script precisa declarar def analyze(candles), "
+            "DEMEX.analyze(candles) ou uma única função DEMEX_NOME(candles)."
+        )
+    namespace["analyze"] = analyze
     return namespace
 
 
