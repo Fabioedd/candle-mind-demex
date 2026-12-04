@@ -283,7 +283,7 @@ class TradingRepository @Inject constructor(
                                 maximumSamples = 120,
                                 shouldContinue = {
                                     bullxConnected && activeBucket == currentBucket &&
-                                        currentBucket + intervalMs - System.currentTimeMillis() > 30_000L
+                                        currentBucket + intervalMs - System.currentTimeMillis() > 45_000L
                                 }
                             )
                         }
@@ -294,7 +294,7 @@ class TradingRepository @Inject constructor(
                             null
                         }
                         if (outcome.isSuccess && bullxConnected && activeBucket == currentBucket &&
-                            currentBucket + intervalMs - System.currentTimeMillis() > 30_000L
+                            currentBucket + intervalMs - System.currentTimeMillis() > 45_000L
                         ) {
                             synchronized(backtestCounterLock) {
                                 _completedBacktests.value = _completedBacktests.value + 1
@@ -306,7 +306,7 @@ class TradingRepository @Inject constructor(
                             }
                         }
                         if (result != null && result.trades > 0 && bullxConnected && activeBucket == currentBucket &&
-                            currentBucket + intervalMs - System.currentTimeMillis() > 30_000L
+                            currentBucket + intervalMs - System.currentTimeMillis() > 45_000L
                         ) {
                             val entry = BacktestMemoryStore.Entry(
                                 pairName = pair.name,
@@ -343,12 +343,12 @@ class TradingRepository @Inject constructor(
                     }
 
                     val intervalMs = timeframe.intervalMillis
-                    // M5: scan from 1:30 to 1:00 remaining.
-                    // M15: scan continuously from 13:30 to 0:30 remaining.
-                    val isM15 = timeframe.minutes == 15
-                    val scanStartRemainingMs = if (isM15) 810_000L else 90_000L
-                    val scanStopRemainingMs = if (isM15) 30_000L else 60_000L
-                    val deliveryWindowMs = 30_000L
+                    // M5: scan from 3:30 to 4:15 elapsed (90s to 45s remaining).
+                    // M15: scan from 13:30 to 14:15 elapsed (90s to 45s remaining).
+                    // Every discovered pre-signal starts its backtest immediately.
+                    val scanStartRemainingMs = 90_000L
+                    val scanStopRemainingMs = 45_000L
+                    val deliveryWindowMs = 45_000L
                     val availablePairs = openPairs.filter { hasFreshLiveFeed(it, now) }
                     val latestMarketCandleTime = availablePairs.mapNotNull { latestCandleTimestampByPair[it] }.maxOrNull()
                     val currentBucket = latestMarketCandleTime?.let { (it / intervalMs) * intervalMs }
@@ -383,22 +383,18 @@ class TradingRepository @Inject constructor(
                         attemptedBacktestKeys.clear()
                         completedBacktests.clear()
                         BullxDiagnostics.log(
-                            if (isM15)
-                                "NOVO CICLO M15: varredura e backtests simultâneos de 13min30s restantes até 30s restantes; aos 30s, encerra testes pendentes e envia o melhor resultado válido."
-                            else
-                                "NOVO CICLO M5: varredura inicia faltando 1min30s; cada pré-sinal inicia backtest imediatamente; lista congela faltando 1min e entrega ocorre faltando 30s."
+                            "NOVO CICLO ${timeframe.label}: varredura de 90s a 45s restantes; cada pré-sinal inicia backtest imediatamente; aos 45s, encerra testes pendentes e envia o melhor resultado ainda válido."
                         )
                     }
 
-                    // Scan all available assets in the configured window.
+                    // Scan all available assets from 90s to 45s remaining on both timeframes.
                     // Each pre-signal starts its own backtest immediately.
-                    // M15 keeps scanning and backtesting until 30 seconds remain; M5 stops at 60 seconds.
                     if (inScanWindow && currentBucket != null) {
                         val scanPairs = (changedPairs + availablePairs).distinct()
                         for (pair in scanPairs) {
                             currentCoroutineContext().ensureActive()
                             if (currentBucket + intervalMs - System.currentTimeMillis() <= deliveryWindowMs) {
-                                BullxDiagnostics.log("M15/M5: limite de varredura atingido; encerrando a busca para iniciar a classificação no horário de entrega.")
+                                BullxDiagnostics.log("M5/M15: limite de varredura atingido; encerrando a busca para iniciar a classificação no horário de entrega.")
                                 break
                             }
                             if (pair !in availablePairs) continue
@@ -433,37 +429,14 @@ class TradingRepository @Inject constructor(
                         }
                     }
 
-                    // M5 freezes at 60 seconds. M15 continues scanning until the delivery
-                    // boundary (30 seconds), so its final candidate snapshot is taken there.
-                    if (!isM15 && currentBucket != null &&
-                        millisToClose in (deliveryWindowMs + 1)..scanStopRemainingMs &&
-                        backtestsStartedBucket != currentBucket
-                    ) {
-                        backtestsStartedBucket = currentBucket
-                        val frozenCandidates = candidates.toMap()
-                        BullxDiagnostics.log(
-                            "LISTA CONGELADA ${timeframe.label}: ${frozenCandidates.size} pré-sinal(is). Iniciando backtest de todos os candidatos."
-                        )
-                        // Safety net: every frozen pre-signal must already be queued.
-                        // This also catches candidates restored/updated at the end of scanning.
-                        for ((pair, decision) in frozenCandidates) {
-                            startBacktest(
-                                pair, decision, scriptSnapshot, scriptEnabledSnapshot,
-                                strategyKey, currentBucket, intervalMs
-                            )
-                        }
-                    }
-
-                    // At 30 seconds to close, stop unfinished tests and deliver the
+                    // At 45 seconds to close, stop unfinished tests and deliver the
                     // best completed backtest whose live pre-signal still confirms.
                     if (inDeliveryWindow && currentBucket != null && signalSentBucket != currentBucket) {
                         signalSentBucket = currentBucket
-                        if (isM15) {
-                            val finalCandidates = candidates.toMap()
-                            BullxDiagnostics.log(
-                                "M15: varredura encerrada faltando 30 segundos; ${finalCandidates.size} pré-sinal(is) congelados. Backtests iniciados durante toda a varredura; classificando os que terminaram."
-                            )
-                        }
+                        val finalCandidates = candidates.toMap()
+                        BullxDiagnostics.log(
+                            "${timeframe.label}: varredura encerrada faltando 45 segundos; ${finalCandidates.size} pré-sinal(is) congelados. Backtests iniciados durante toda a janela; classificando os que terminaram."
+                        )
                         backtestJobs.values.toList().forEach { it.cancel() }
                         backtestJobs.clear()
 

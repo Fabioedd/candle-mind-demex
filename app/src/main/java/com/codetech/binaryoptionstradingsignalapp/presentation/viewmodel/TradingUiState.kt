@@ -526,17 +526,20 @@ class TradingViewModel @Inject constructor(
         resultJobs.clear()
         trackedSignals.clear()
         repository.resetSessionSignals()
+        // A conexão manual inicia uma nova sessão: zera o placar na tela e no armazenamento.
+        // A reconexão automática chama startMonitoring(resetSession = false), preservando-o.
+        statsPrefs.edit().putInt("wins", 0).putInt("losses", 0).apply()
         _uiState.update { it.copy(
             currentSignal = null,
             previousSignal = null,
             signalHistory = emptyList(),
-            wins = statsPrefs.getInt("wins", 0),
-            losses = statsPrefs.getInt("losses", 0),
+            wins = 0,
+            losses = 0,
             pendingResults = 0,
             pairStatuses = emptyMap(),
             error = null
         ) }
-        BullxDiagnostics.log("NOVA SESSÃO DE ANÁLISE: histórico de sinais reiniciado; placar acumulado preservado; candles e scripts preservados.")
+        BullxDiagnostics.log("NOVA SESSÃO MANUAL: placar e histórico de sinais zerados; candles e scripts preservados.")
     }
 
     // Stop monitoring all pairs
