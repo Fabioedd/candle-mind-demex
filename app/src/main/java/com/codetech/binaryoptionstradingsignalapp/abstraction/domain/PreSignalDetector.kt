@@ -25,9 +25,12 @@ class PreSignalDetector @Inject constructor(
     ): PythonDecision? {
         if (script.isBlank() || candles.size < 3) return null
 
-        val actual = runCatching {
+        val actual = try {
             pythonStrategyEngine.analyze(script, candles, onRejected)
-        }.getOrNull()
+        } catch (error: Exception) {
+            onRejected("ERRO NO SCRIPT PYTHON: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}")
+            null
+        }
         if (actual != null) return actual
 
         val current = candles.last()
@@ -57,9 +60,12 @@ class PreSignalDetector @Inject constructor(
             val simulatedCandles = candles.toMutableList().also {
                 it[it.lastIndex] = simulatedCandle
             }
-            val decision = runCatching {
+            val decision = try {
                 pythonStrategyEngine.analyze(script, simulatedCandles)
-            }.getOrNull() ?: continue
+            } catch (error: Exception) {
+                onRejected("ERRO NO PRÉ-SINAL PYTHON: ${error.javaClass.simpleName}: ${error.message ?: "sem detalhes"}")
+                null
+            } ?: continue
 
             candidates += abs(simulatedClose - current.close) to decision
         }
