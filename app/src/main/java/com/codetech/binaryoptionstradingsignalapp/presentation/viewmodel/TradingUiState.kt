@@ -132,21 +132,26 @@ class TradingViewModel @Inject constructor(
         }
     }
 
+    private fun telegramHtml(value: String): String = value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+
     private fun sendTelegramSignal(signal: TradingSignal) {
         val state = _uiState.value
         if (state.telegramToken.isBlank() || state.telegramChatId.isBlank()) return
-        val direction = if (signal.type == SignalType.BUY) "CALL" else "PUT"
-        val formatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
-        val entry = signal.entryTime.format(formatter)
-        val expiry = signal.entryTime.plusMinutes(signal.expiryMinutes.toLong()).format(formatter)
-        val backtestLine = signal.backtestAccuracy?.let {
-            "\nBacktest histórico: " + String.format(java.util.Locale.US, "%.1f", it) +
-                "% (" + signal.backtestTrades + " operações)"
-        } ?: ""
-        val message = "SINAL DEMEX M5\nAtivo: " + signal.pair.displayName +
-            "\nDireção: " + direction + "\nEntrada: " + entry +
-            "\nExpiração: " + signal.expiryMinutes + " minutos (até " + expiry + ")" +
-            backtestLine + "\n" + signal.reason
+        val accuracy = signal.backtestAccuracy?.let {
+            String.format(java.util.Locale.US, "%.1f%%", it)
+        } ?: "Amostra insuficiente"
+        val message = buildString {
+            append(if (signal.type == SignalType.BUY) "🟢 <b>SINAL DE COMPRA (CALL)</b>" else "🔴 <b>SINAL DE VENDA (PUT)</b>")
+            append("\n\n📊 <b>ATIVO:</b> ").append(telegramHtml(signal.pair.displayName))
+            append("\n🎯 <b>ASSERTIVIDADE (BACKTEST):</b> ").append(accuracy)
+            append("\n⏱️ <b>TIME FRAME:</b> M5")
+            append("\n🕒 <b>TEMPO DA ENTRADA:</b> ")
+                .append(signal.entryTime.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")))
+            append("\n⌛ <b>EXPIRAÇÃO:</b> ").append(signal.expiryMinutes).append(" minutos")
+        }
         viewModelScope.launch {
             telegramNotifier.send(state.telegramToken, state.telegramChatId, message).onFailure { error ->
                 _uiState.update { current -> current.copy(telegramStatus = "Falha ao enviar sinal: " + (error.message ?: "erro")) }
@@ -223,11 +228,14 @@ class TradingViewModel @Inject constructor(
                 val accuracy = if (settled > 0) currentWins * 100.0 / settled else 0.0
                 val resultText = if (isWin) "WIN" else "LOSS"
                 val direction = if (signal.type == SignalType.BUY) "CALL" else "PUT"
-                val resultMessage = "RESULTADO DEMEX M5\nAtivo: " + signal.pair.displayName +
-                    "\nDireção: " + direction + "\nResultado: " + resultText +
-                    "\nPreço de entrada: " + entryPrice + "\nPreço final: " + expiryPrice +
-                    "\n\nPLACAR GERAL\nWIN: " + currentWins + " | LOSS: " + currentLosses +
-                    "\nAssertividade: " + String.format("%.1f", accuracy) + "%"
+                val resultMessage = buildString {
+                    append(if (isWin) "🏆 <b>RESULTADO: VITÓRIA</b> 🟢" else "🛑 <b>RESULTADO: DERROTA</b> 🔴")
+                    append("\n\n📊 <b>ATIVO:</b> ").append(telegramHtml(signal.pair.displayName))
+                    append("\n🎯 <b>PLACAR GERAL:</b> 🟢 ").append(currentWins)
+                        .append(" WIN  |  🔴 ").append(currentLosses).append(" LOSS")
+                    append("\n📈 <b>ASSERTIVIDADE GERAL:</b> ")
+                        .append(String.format(java.util.Locale.US, "%.1f%%", accuracy))
+                }
                 val telegram = _uiState.value
                 if (telegram.telegramToken.isNotBlank() && telegram.telegramChatId.isNotBlank()) {
                     telegramNotifier.send(telegram.telegramToken, telegram.telegramChatId, resultMessage)
