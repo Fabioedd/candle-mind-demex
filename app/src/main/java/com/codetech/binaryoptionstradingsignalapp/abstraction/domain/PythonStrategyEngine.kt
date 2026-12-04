@@ -102,6 +102,14 @@ class PythonStrategyEngine @Inject constructor(
         )
     }
 
+    fun validate(script: String) {
+        require(script.isNotBlank()) { "O script Python está vazio." }
+        require(script.length <= 50_000) { "O script Python excede 50 KB." }
+        synchronized(executionLock) {
+            pythonModule().callAttr("validate_strategy", script)
+        }
+    }
+
     fun analyze(
         script: String,
         candles: List<Candle>,
