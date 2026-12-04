@@ -24,7 +24,9 @@ data class TradingSignal(
     val backtestAccuracy: Double? = null,
     val backtestTrades: Int = 0,
     val backtestWins: Int = 0,
-    val backtestLosses: Int = 0
+    val backtestLosses: Int = 0,
+    /** Resultado da operação simulada: null enquanto ainda não foi apurado. */
+    val isWin: Boolean? = null
 ) {
     val timeframe: TradingTimeframe get() = TradingTimeframe.M5
 
