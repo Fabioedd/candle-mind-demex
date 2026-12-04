@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -324,7 +325,9 @@ fun MainScreen(
                 if (uiState.activeSignals.isNotEmpty()) {
                     // Cada sinal permanece visível em seu próprio cartão até a expiração.
                     uiState.activeSignals.forEach { activeSignal ->
-                        SignalAlertCard(signal = activeSignal)
+                        key("${activeSignal.pair.name}-${activeSignal.type}-${activeSignal.entryTime}-${activeSignal.timestamp}") {
+                            SignalAlertCard(signal = activeSignal)
+                        }
                     }
                 } else {
                     Card(
