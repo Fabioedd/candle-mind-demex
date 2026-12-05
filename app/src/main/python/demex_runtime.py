@@ -180,7 +180,7 @@ def detect_pre_signal(source, candles_json):
     def normalize(result):
         if not isinstance(result, dict):
             raise TypeError("A análise Python precisa retornar um dicionário.")
-        signal = str(result.get("signal", result.get("presignal", "NONE"))).upper()
+        signal = str(result.get("presignal", result.get("pre_signal", result.get("signal", "NONE")))).upper()
         signal = {"BUY": "CALL", "COMPRA": "CALL", "SELL": "PUT", "VENDA": "PUT"}.get(signal, signal)
         if signal not in ("CALL", "PUT"):
             return None
