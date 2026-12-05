@@ -321,8 +321,10 @@ fun MainScreen(
                     }
                 }
 
-                if (uiState.currentSignal != null) {
-                    SignalAlertCard(signal = uiState.currentSignal!!)
+                if (uiState.visibleSignals.isNotEmpty()) {
+                    uiState.visibleSignals.forEach { visibleSignal ->
+                        SignalAlertCard(signal = visibleSignal)
+                    }
                 } else {
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
