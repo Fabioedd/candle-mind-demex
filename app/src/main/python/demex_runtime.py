@@ -149,7 +149,7 @@ def backtest_strategy(source, candles_json, target, minimum_trades=10, maximum_s
         result = signal_function(candles[:index + 1])
         if not isinstance(result, dict):
             raise TypeError("analyze(candles) precisa retornar um dicionário.")
-        signal = str(result.get("signal", "NONE")).upper()
+        signal = str(result.get("presignal", result.get("pre_signal", result.get("signal", "NONE")))).upper()
         signal = {"BUY": "CALL", "COMPRA": "CALL", "SELL": "PUT", "VENDA": "PUT"}.get(signal, signal)
         if signal != target:
             continue
