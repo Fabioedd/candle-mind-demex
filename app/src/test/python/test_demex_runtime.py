@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from demex_runtime import backtest_strategy, execute_strategy, validate_strategy
+from demex_runtime import (backtest_strategy, clear_ranking, detect_pre_signal, execute_strategy, get_top_candidates, record_backtest_result, validate_strategy)
 
 CANDLES = [
     {"open": 1.0, "high": 1.2, "low": 0.9, "close": 1.1, "timestamp": i * 300000, "volume": 0.0}
@@ -63,6 +63,32 @@ class DemexPythonRuntimeTests(unittest.TestCase):
         self.assertEqual(result["wins"], 5)
         self.assertEqual(result["losses"], 0)
         self.assertEqual(result["accuracy"], 100.0)
+
+    def test_pre_signal_is_read_from_python_strategy(self):
+        source = chr(10).join([
+            "def analyze(candles):",
+            "    return {'signal': 'NONE'}",
+            "def pre_signal(candles):",
+            "    return {'signal': 'CALL', 'reason': 'regra antecipada do indicador'}",
+        ])
+        result = json.loads(detect_pre_signal(source, json.dumps(CANDLES)))
+        self.assertTrue(result["found"])
+        self.assertEqual(result["result"]["signal"], "CALL")
+        self.assertEqual(result["method"], "pre_signal")
+
+    def test_python_runtime_owns_top_five_ranking(self):
+        cycle = "test-cycle"
+        clear_ranking(cycle)
+        for index in range(7):
+            record_backtest_result(
+                cycle, "ASSET-" + str(index), "CALL",
+                60.0 + index, 10 + index, 6 + index, 4
+            )
+        ranking = json.loads(get_top_candidates(cycle, 5))
+        self.assertEqual(len(ranking), 5)
+        self.assertEqual(ranking[0]["asset"], "ASSET-6")
+        self.assertEqual(ranking[-1]["asset"], "ASSET-2")
+        clear_ranking(cycle)
 
     def test_rejects_script_without_entrypoint(self):
         with self.assertRaisesRegex(ValueError, "O script precisa declarar"):
