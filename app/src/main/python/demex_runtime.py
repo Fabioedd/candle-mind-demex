@@ -195,16 +195,28 @@ def detect_pre_signal(source, candles_json):
             "reason": str(result.get("reason", "Pré-sinal identificado pelas regras do script Python.")),
         }
 
+    def panel_data(result):
+        panel = result.get("panel") if isinstance(result, dict) else None
+        panel_function = namespace.get("panel")
+        if callable(panel_function):
+            try:
+                panel = panel_function(candles)
+            except Exception:
+                pass
+        if not isinstance(panel, dict):
+            panel = namespace.get("metadata") if isinstance(namespace.get("metadata"), dict) else None
+        return panel
+
     pre_signal_fn = namespace.get("pre_signal")
     if callable(pre_signal_fn):
         decision = normalize(pre_signal_fn(candles))
         if decision is None:
             return json.dumps({"found": False, "reason": "O próprio script Python informou que não há pré-sinal."})
-        return json.dumps({"found": True, "result": decision, "name": name, "method": "pre_signal"})
+        return json.dumps({"found": True, "result": decision, "name": name, "method": "pre_signal", "panel": panel_data(decision)})
 
     actual = normalize(namespace["analyze"](candles))
     if actual is not None:
-        return json.dumps({"found": True, "result": actual, "name": name, "method": "analyze"})
+        return json.dumps({"found": True, "result": actual, "name": name, "method": "analyze", "panel": panel_data(actual)})
 
     current = candles[-1]
     close = float(current.get("close", 0.0))
@@ -244,7 +256,7 @@ def detect_pre_signal(source, candles_json):
         + format(distance / average_range * 100.0, ".1f")
         + "% da faixa média da vela. " + decision["reason"]
     )
-    return json.dumps({"found": True, "result": decision, "name": name, "method": "strategy_probe"})
+    return json.dumps({"found": True, "result": decision, "name": name, "method": "strategy_probe", "panel": panel_data(decision)})
 
 
 def clear_ranking(cycle):
