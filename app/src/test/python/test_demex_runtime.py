@@ -76,6 +76,28 @@ class DemexPythonRuntimeTests(unittest.TestCase):
         self.assertEqual(result["result"]["signal"], "CALL")
         self.assertEqual(result["method"], "pre_signal")
 
+    def test_backtest_uses_the_same_python_presignal_function(self):
+        candles = []
+        for i in range(106):
+            opening = 1.0 + i * 0.01
+            candles.append({
+                "open": opening,
+                "high": opening + 0.02,
+                "low": opening - 0.01,
+                "close": opening + 0.01,
+                "timestamp": i * 300000,
+                "volume": 0.0,
+            })
+        source = chr(10).join([
+            "def analyze(candles):",
+            "    return {'signal': 'NONE'}",
+            "def pre_signal(candles):",
+            "    return {'signal': 'CALL'}",
+        ])
+        result = json.loads(backtest_strategy(source, json.dumps(candles), "CALL", 1, 5))
+        self.assertEqual(result["trades"], 5)
+        self.assertEqual(result["wins"], 5)
+
     def test_python_runtime_owns_top_five_ranking(self):
         cycle = "test-cycle"
         clear_ranking(cycle)
