@@ -138,10 +138,15 @@ def backtest_strategy(source, candles_json, target, minimum_trades=10, maximum_s
     if len(candles) < 100 + maximum_samples + 1:
         return json.dumps({"insufficient": True, "wins": 0, "losses": 0, "trades": 0})
     namespace = _load_strategy(source)
+    # Backtest the same signal source used by pre-signal detection when the
+    # user's single strategy explicitly provides pre_signal(candles).
+    signal_function = namespace.get("pre_signal")
+    if not callable(signal_function):
+        signal_function = namespace["analyze"]
     first_index = len(candles) - maximum_samples - 1
     wins = losses = 0
     for index in range(first_index, len(candles) - 1):
-        result = namespace["analyze"](candles[:index + 1])
+        result = signal_function(candles[:index + 1])
         if not isinstance(result, dict):
             raise TypeError("analyze(candles) precisa retornar um dicionário.")
         signal = str(result.get("signal", "NONE")).upper()
