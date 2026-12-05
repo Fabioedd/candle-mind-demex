@@ -247,6 +247,7 @@ class TradingRepository @Inject constructor(
             var lastCatalogRefresh = 0L
             var activeBucket: Long? = null
             var signalSentBucket: Long? = null
+            var lastNoCandidateLogBucket: Long? = null
             var cacheFlushBucket: Long? = null
             val candidateFingerprints = mutableMapOf<CurrencyPair, String>()
             val lastProbeAtByPair = mutableMapOf<CurrencyPair, Long>()
@@ -405,6 +406,7 @@ class TradingRepository @Inject constructor(
                         _backtestRanking.value = emptyList()
                         pythonStrategyEngine.clearRanking(currentBucket.toString())
                         signalSentBucket = null
+                        lastNoCandidateLogBucket = null
                         cacheFlushBucket = null
                         candidateFingerprints.clear()
                         lastProbeAtByPair.clear()
@@ -465,7 +467,9 @@ class TradingRepository @Inject constructor(
                     // A busca permanece ativa até 40 segundos antes do fechamento.
                     // Aos 40 segundos restantes, seleciona o maior backtest com pré-sinal ainda válido.
                     if (inDeliveryWindow && currentBucket != null && signalSentBucket != currentBucket) {
-                        signalSentBucket = currentBucket
+                        // Do not mark this cycle as delivered until a candidate survives
+                        // ranking and the final Python pre-signal revalidation. If none is
+                        // ready yet, the next polling pass can try the same top five again.
                         // Backtests remain alive through the 40-second selection point.
                         // Stale jobs are cancelled only when the next M5 candle begins.
                         // Python returns its own top-five ranking. Kotlin only resolves
@@ -477,7 +481,12 @@ class TradingRepository @Inject constructor(
                             val pair = availablePairs.firstOrNull { it.name == ranked.asset }
                                 ?: return@mapNotNull null
                             val decision = candidates[pair] ?: return@mapNotNull null
-                            if (decision.type.name != ranked.direction) return@mapNotNull null
+                            val rankedType = when (ranked.direction.uppercase()) {
+                                "CALL", "BUY", "COMPRA" -> SignalType.BUY.name
+                                "PUT", "SELL", "VENDA" -> SignalType.SELL.name
+                                else -> ranked.direction.uppercase()
+                            }
+                            if (decision.type.name != rankedType) return@mapNotNull null
                             val entry = completedBacktests[backtestKey(pair, decision.type)]
                                 ?: return@mapNotNull null
                             Triple(pair, decision, entry)
@@ -503,6 +512,8 @@ class TradingRepository @Inject constructor(
                         }
 
                         if (best != null) {
+                            // Lock the M5 cycle only after a valid, revalidated signal exists.
+                            signalSentBucket = currentBucket
                             val (pair, decision, cached) = best
                             val candle = getCandles(pair).lastOrNull()
                             val signalTime = LocalDateTime.now()
@@ -539,9 +550,10 @@ class TradingRepository @Inject constructor(
                                 "SINAL ${timeframe.label} ENTREGUE: ${pair.displayName} ${decision.type}; backtest=${"%.1f".format(java.util.Locale.US, cached.accuracy)}%; amostra=${cached.trades}; pré-sinal revalidado aos 40 segundos finais."
                             )
                             emit(signal)
-                        } else {
+                        } else if (lastNoCandidateLogBucket != currentBucket) {
+                            lastNoCandidateLogBucket = currentBucket
                             BullxDiagnostics.log(
-                                "SEM SINAL ${timeframe.label}: aos 40 segundos finais não havia backtest concluído com pré-sinal ainda válido."
+                                "AGUARDANDO CANDIDATO ${timeframe.label}: ranking ainda sem ativo com backtest concluído e pré-sinal válido; a seleção será tentada novamente enquanto houver tempo na janela final."
                             )
                         }
                         if (cacheFlushBucket != currentBucket) {
