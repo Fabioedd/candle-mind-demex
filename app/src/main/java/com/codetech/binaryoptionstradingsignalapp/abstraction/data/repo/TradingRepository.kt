@@ -291,7 +291,7 @@ class TradingRepository @Inject constructor(
                                 script = scriptSnapshot,
                                 // Any real historical sample can be ranked; trade count
                                 // remains visible so a small sample is not mistaken for certainty.
-                                minimumTrades = 1,
+                                minimumTrades = 3,
                                 maximumSamples = 109,
                                 shouldContinue = {
                                     bullxConnected && activeBucket == currentBucket &&
