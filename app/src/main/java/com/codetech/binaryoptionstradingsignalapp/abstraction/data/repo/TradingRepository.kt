@@ -289,7 +289,9 @@ class TradingRepository @Inject constructor(
                                 closedCandles = closedHistory,
                                 targetType = decision.type,
                                 script = scriptSnapshot,
-                                minimumTrades = 10,
+                                // Any real historical sample can be ranked; trade count
+                                // remains visible so a small sample is not mistaken for certainty.
+                                minimumTrades = 1,
                                 maximumSamples = 109,
                                 shouldContinue = {
                                     bullxConnected && activeBucket == currentBucket &&
@@ -331,19 +333,23 @@ class TradingRepository @Inject constructor(
                             )
                             completedBacktests[key] = entry
                             backtestMemory.put(entry)
-                            _backtestRanking.value = completedBacktests.values
-                                .sortedWith(compareByDescending<BacktestMemoryStore.Entry> { it.accuracy }.thenByDescending { it.trades })
-                                .take(5)
-                                .map { item ->
-                                    com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.BacktestRankingItem(
-                                        pairName = item.pairName,
-                                        direction = item.direction,
-                                        accuracy = item.accuracy,
-                                        trades = item.trades,
-                                        wins = item.wins,
-                                        losses = item.losses
-                                    )
-                                }
+                            // The Python runtime, not Kotlin, owns the candidate ranking.
+                            val pythonRanking = pythonStrategyEngine.recordBacktestResult(
+                                cycle = currentBucket.toString(),
+                                asset = pair.name,
+                                direction = decision.type,
+                                result = result
+                            )
+                            _backtestRanking.value = pythonRanking.map { item ->
+                                com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.BacktestRankingItem(
+                                    pairName = item.asset,
+                                    direction = item.direction,
+                                    accuracy = item.accuracy,
+                                    trades = item.trades,
+                                    wins = item.wins,
+                                    losses = item.losses
+                                )
+                            }
                             BullxDiagnostics.log(
                                 "BACKTEST CONCLUÍDO: ${pair.displayName} ${decision.type}; assertividade=${"%.1f".format(java.util.Locale.US, result.accuracy)}%; amostra=${result.trades}."
                             )
@@ -397,6 +403,7 @@ class TradingRepository @Inject constructor(
                         _preSignalAssetsAnalyzed.value = 0
                         _preSignalsFound.value = 0
                         _backtestRanking.value = emptyList()
+                        pythonStrategyEngine.clearRanking(currentBucket.toString())
                         signalSentBucket = null
                         cacheFlushBucket = null
                         candidateFingerprints.clear()
@@ -461,14 +468,20 @@ class TradingRepository @Inject constructor(
                         signalSentBucket = currentBucket
                         // Backtests remain alive through the 40-second selection point.
                         // Stale jobs are cancelled only when the next M5 candle begins.
-                        val rankedCandidates = candidates.entries.mapNotNull { (pair, decision) ->
-                            if (pair !in availablePairs) return@mapNotNull null
-                            val entry = completedBacktests[backtestKey(pair, decision.type)] ?: return@mapNotNull null
+                        // Python returns its own top-five ranking. Kotlin only resolves
+                        // those ranked names to current live candidates and their backtests.
+                        val rankedCandidates = pythonStrategyEngine.getTopCandidates(
+                            cycle = currentBucket.toString(),
+                            limit = 5
+                        ).mapNotNull { ranked ->
+                            val pair = availablePairs.firstOrNull { it.name == ranked.asset }
+                                ?: return@mapNotNull null
+                            val decision = candidates[pair] ?: return@mapNotNull null
+                            if (decision.type.name != ranked.direction) return@mapNotNull null
+                            val entry = completedBacktests[backtestKey(pair, decision.type)]
+                                ?: return@mapNotNull null
                             Triple(pair, decision, entry)
-                        }.sortedWith(
-                            compareByDescending<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.StrategyDecision, BacktestMemoryStore.Entry>> { it.third.accuracy }
-                                .thenByDescending { it.third.trades }
-                        )
+                        }
 
                         var best: Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.StrategyDecision, BacktestMemoryStore.Entry>? = null
                         for ((pair, originalDecision, entry) in rankedCandidates) {
