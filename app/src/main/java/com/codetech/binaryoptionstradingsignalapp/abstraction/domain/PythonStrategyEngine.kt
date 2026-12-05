@@ -41,8 +41,9 @@ data class PythonRankedCandidate(
 
 /**
  * Executes user-supplied Python strategies inside the APK using Chaquopy.
- * Strategy contract: def analyze(candles: list[dict]) -> dict.
- * Pre-signal anticipation remains native to the APK.
+ * Strategy contract: def analyze(candles: list[dict]) -> dict, with optional
+ * def pre_signal(candles: list[dict]) -> dict for explicit early candidates.
+ * Pre-signal detection and top-five ranking are owned by the Python runtime.
  */
 @Singleton
 class PythonStrategyEngine @Inject constructor(
