@@ -247,6 +247,7 @@ class TradingRepository @Inject constructor(
             var lastCatalogRefresh = 0L
             var activeBucket: Long? = null
             var signalSentBucket: Long? = null
+            var lastNoCandidateLogBucket: Long? = null
             var cacheFlushBucket: Long? = null
             val candidateFingerprints = mutableMapOf<CurrencyPair, String>()
             val lastProbeAtByPair = mutableMapOf<CurrencyPair, Long>()
@@ -289,7 +290,9 @@ class TradingRepository @Inject constructor(
                                 closedCandles = closedHistory,
                                 targetType = decision.type,
                                 script = scriptSnapshot,
-                                minimumTrades = 10,
+                                // Any real historical sample can be ranked; trade count
+                                // remains visible so a small sample is not mistaken for certainty.
+                                minimumTrades = 1,
                                 maximumSamples = 109,
                                 shouldContinue = {
                                     bullxConnected && activeBucket == currentBucket &&
@@ -331,19 +334,23 @@ class TradingRepository @Inject constructor(
                             )
                             completedBacktests[key] = entry
                             backtestMemory.put(entry)
-                            _backtestRanking.value = completedBacktests.values
-                                .sortedWith(compareByDescending<BacktestMemoryStore.Entry> { it.accuracy }.thenByDescending { it.trades })
-                                .take(5)
-                                .map { item ->
-                                    com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.BacktestRankingItem(
-                                        pairName = item.pairName,
-                                        direction = item.direction,
-                                        accuracy = item.accuracy,
-                                        trades = item.trades,
-                                        wins = item.wins,
-                                        losses = item.losses
-                                    )
-                                }
+                            // The Python runtime, not Kotlin, owns the candidate ranking.
+                            val pythonRanking = pythonStrategyEngine.recordBacktestResult(
+                                cycle = currentBucket.toString(),
+                                asset = pair.name,
+                                direction = decision.type,
+                                result = result
+                            )
+                            _backtestRanking.value = pythonRanking.map { item ->
+                                com.codetech.binaryoptionstradingsignalapp.abstraction.data.model.BacktestRankingItem(
+                                    pairName = item.asset,
+                                    direction = item.direction,
+                                    accuracy = item.accuracy,
+                                    trades = item.trades,
+                                    wins = item.wins,
+                                    losses = item.losses
+                                )
+                            }
                             BullxDiagnostics.log(
                                 "BACKTEST CONCLUÍDO: ${pair.displayName} ${decision.type}; assertividade=${"%.1f".format(java.util.Locale.US, result.accuracy)}%; amostra=${result.trades}."
                             )
@@ -397,7 +404,9 @@ class TradingRepository @Inject constructor(
                         _preSignalAssetsAnalyzed.value = 0
                         _preSignalsFound.value = 0
                         _backtestRanking.value = emptyList()
+                        pythonStrategyEngine.clearRanking(currentBucket.toString())
                         signalSentBucket = null
+                        lastNoCandidateLogBucket = null
                         cacheFlushBucket = null
                         candidateFingerprints.clear()
                         lastProbeAtByPair.clear()
@@ -458,17 +467,30 @@ class TradingRepository @Inject constructor(
                     // A busca permanece ativa até 40 segundos antes do fechamento.
                     // Aos 40 segundos restantes, seleciona o maior backtest com pré-sinal ainda válido.
                     if (inDeliveryWindow && currentBucket != null && signalSentBucket != currentBucket) {
-                        signalSentBucket = currentBucket
+                        // Do not mark this cycle as delivered until a candidate survives
+                        // ranking and the final Python pre-signal revalidation. If none is
+                        // ready yet, the next polling pass can try the same top five again.
                         // Backtests remain alive through the 40-second selection point.
                         // Stale jobs are cancelled only when the next M5 candle begins.
-                        val rankedCandidates = candidates.entries.mapNotNull { (pair, decision) ->
-                            if (pair !in availablePairs) return@mapNotNull null
-                            val entry = completedBacktests[backtestKey(pair, decision.type)] ?: return@mapNotNull null
+                        // Python returns its own top-five ranking. Kotlin only resolves
+                        // those ranked names to current live candidates and their backtests.
+                        val rankedCandidates = pythonStrategyEngine.getTopCandidates(
+                            cycle = currentBucket.toString(),
+                            limit = 5
+                        ).mapNotNull { ranked ->
+                            val pair = availablePairs.firstOrNull { it.name == ranked.asset }
+                                ?: return@mapNotNull null
+                            val decision = candidates[pair] ?: return@mapNotNull null
+                            val rankedType = when (ranked.direction.uppercase()) {
+                                "CALL", "BUY", "COMPRA" -> SignalType.BUY.name
+                                "PUT", "SELL", "VENDA" -> SignalType.SELL.name
+                                else -> ranked.direction.uppercase()
+                            }
+                            if (decision.type.name != rankedType) return@mapNotNull null
+                            val entry = completedBacktests[backtestKey(pair, decision.type)]
+                                ?: return@mapNotNull null
                             Triple(pair, decision, entry)
-                        }.sortedWith(
-                            compareByDescending<Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.StrategyDecision, BacktestMemoryStore.Entry>> { it.third.accuracy }
-                                .thenByDescending { it.third.trades }
-                        )
+                        }
 
                         var best: Triple<CurrencyPair, com.codetech.binaryoptionstradingsignalapp.abstraction.domain.StrategyDecision, BacktestMemoryStore.Entry>? = null
                         for ((pair, originalDecision, entry) in rankedCandidates) {
@@ -490,6 +512,8 @@ class TradingRepository @Inject constructor(
                         }
 
                         if (best != null) {
+                            // Lock the M5 cycle only after a valid, revalidated signal exists.
+                            signalSentBucket = currentBucket
                             val (pair, decision, cached) = best
                             val candle = getCandles(pair).lastOrNull()
                             val signalTime = LocalDateTime.now()
@@ -526,9 +550,10 @@ class TradingRepository @Inject constructor(
                                 "SINAL ${timeframe.label} ENTREGUE: ${pair.displayName} ${decision.type}; backtest=${"%.1f".format(java.util.Locale.US, cached.accuracy)}%; amostra=${cached.trades}; pré-sinal revalidado aos 40 segundos finais."
                             )
                             emit(signal)
-                        } else {
+                        } else if (lastNoCandidateLogBucket != currentBucket) {
+                            lastNoCandidateLogBucket = currentBucket
                             BullxDiagnostics.log(
-                                "SEM SINAL ${timeframe.label}: aos 40 segundos finais não havia backtest concluído com pré-sinal ainda válido."
+                                "AGUARDANDO CANDIDATO ${timeframe.label}: ranking ainda sem ativo com backtest concluído e pré-sinal válido; a seleção será tentada novamente enquanto houver tempo na janela final."
                             )
                         }
                         if (cacheFlushBucket != currentBucket) {

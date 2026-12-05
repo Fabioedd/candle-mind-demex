@@ -30,10 +30,20 @@ data class StrategyBacktest(
     val accuracy: Double get() = if (trades == 0) 0.0 else wins * 100.0 / trades
 }
 
+data class PythonRankedCandidate(
+    val asset: String,
+    val direction: String,
+    val accuracy: Double,
+    val trades: Int,
+    val wins: Int,
+    val losses: Int
+)
+
 /**
  * Executes user-supplied Python strategies inside the APK using Chaquopy.
- * Strategy contract: def analyze(candles: list[dict]) -> dict.
- * Pre-signal anticipation remains native to the APK.
+ * Strategy contract: def analyze(candles: list[dict]) -> dict, with optional
+ * def pre_signal(candles: list[dict]) -> dict for explicit early candidates.
+ * Pre-signal detection and top-five ranking are owned by the Python runtime.
  */
 @Singleton
 class PythonStrategyEngine @Inject constructor(
@@ -131,6 +141,92 @@ class PythonStrategyEngine @Inject constructor(
         val panel = readPanel(payload, fallbackName)
         val confidence = result.optInt("confidence", 70).coerceIn(1, 100)
         return StrategyDecision(type, confidence, reason, panel).takeIf { it.type != SignalType.NONE }
+    }
+
+    /** Detects pre-signals inside the Python runtime; no Kotlin indicator logic is used. */
+    fun detectPreSignal(
+        script: String,
+        candles: List<Candle>,
+        onRejected: (String) -> Unit = {}
+    ): StrategyDecision? {
+        if (script.isBlank() || candles.size < 3) return null
+        val payloadText = synchronized(executionLock) {
+            pythonModule().callAttr("detect_pre_signal", script, candlesJson(candles)).toString()
+        }
+        val payload = JSONObject(payloadText)
+        if (!payload.optBoolean("found", false)) {
+            onRejected(payload.optString("reason", "O script Python não encontrou pré-sinal."))
+            return null
+        }
+        val result = payload.optJSONObject("result")
+            ?: throw IllegalArgumentException("detect_pre_signal precisa retornar um dicionário de resultado.")
+        val raw = result.optString("signal", "NONE").uppercase()
+        val type = when (raw) {
+            "CALL", "BUY", "COMPRA" -> SignalType.BUY
+            "PUT", "SELL", "VENDA" -> SignalType.SELL
+            else -> SignalType.NONE
+        }
+        if (type == SignalType.NONE) {
+            onRejected(result.optString("reason", "Pré-sinal Python sem direção válida."))
+            return null
+        }
+        val fallbackName = payload.optString("name", "Script Python").ifBlank { "Script Python" }
+        return StrategyDecision(
+            type = type,
+            confidence = result.optInt("confidence", 70).coerceIn(1, 100),
+            reason = result.optString("reason", "Pré-sinal confirmado pelo script Python."),
+            panel = readPanel(payload, fallbackName)
+        )
+    }
+
+    private fun parseRankedCandidates(json: String): List<PythonRankedCandidate> {
+        val array = JSONArray(json)
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            PythonRankedCandidate(
+                asset = item.optString("asset"),
+                direction = item.optString("direction"),
+                accuracy = item.optDouble("accuracy", 0.0),
+                trades = item.optInt("trades", 0),
+                wins = item.optInt("wins", 0),
+                losses = item.optInt("losses", 0)
+            ).takeIf { it.asset.isNotBlank() && it.trades > 0 }
+        }
+    }
+
+    /** Python owns the per-candle ranking; Kotlin only mirrors it for the UI. */
+    fun recordBacktestResult(
+        cycle: String,
+        asset: String,
+        direction: SignalType,
+        result: StrategyBacktest
+    ): List<PythonRankedCandidate> {
+        val json = synchronized(executionLock) {
+            pythonModule().callAttr(
+                "record_backtest_result",
+                cycle,
+                asset,
+                if (direction == SignalType.BUY) "CALL" else "PUT",
+                result.accuracy,
+                result.trades,
+                result.wins,
+                result.losses
+            ).toString()
+        }
+        return parseRankedCandidates(json)
+    }
+
+    fun getTopCandidates(cycle: String, limit: Int = 5): List<PythonRankedCandidate> {
+        val json = synchronized(executionLock) {
+            pythonModule().callAttr("get_top_candidates", cycle, limit).toString()
+        }
+        return parseRankedCandidates(json)
+    }
+
+    fun clearRanking(cycle: String) {
+        synchronized(executionLock) {
+            pythonModule().callAttr("clear_ranking", cycle)
+        }
     }
 
     fun inspect(script: String, candles: List<Candle>): StrategyPanelData? {
