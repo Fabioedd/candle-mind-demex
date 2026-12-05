@@ -209,14 +209,16 @@ def detect_pre_signal(source, candles_json):
 
     pre_signal_fn = namespace.get("pre_signal")
     if callable(pre_signal_fn):
-        decision = normalize(pre_signal_fn(candles))
+        raw_decision = pre_signal_fn(candles)
+        decision = normalize(raw_decision)
         if decision is None:
             return json.dumps({"found": False, "reason": "O próprio script Python informou que não há pré-sinal."})
-        return json.dumps({"found": True, "result": decision, "name": name, "method": "pre_signal", "panel": panel_data(decision)})
+        return json.dumps({"found": True, "result": decision, "name": name, "method": "pre_signal", "panel": panel_data(raw_decision)})
 
-    actual = normalize(namespace["analyze"](candles))
+    raw_actual = namespace["analyze"](candles)
+    actual = normalize(raw_actual)
     if actual is not None:
-        return json.dumps({"found": True, "result": actual, "name": name, "method": "analyze", "panel": panel_data(actual)})
+        return json.dumps({"found": True, "result": actual, "name": name, "method": "analyze", "panel": panel_data(raw_actual)})
 
     current = candles[-1]
     close = float(current.get("close", 0.0))
